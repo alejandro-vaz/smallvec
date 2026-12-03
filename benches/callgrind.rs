@@ -1,3 +1,5 @@
+#![allow(missing_docs)]
+
 use {
     core::hint::black_box,
     iai_callgrind::{

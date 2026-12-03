@@ -1,3 +1,5 @@
+#![allow(missing_docs)]
+
 use {
     core::{
         borrow::{
@@ -708,21 +710,6 @@ fn exact_size_iterator() {
 }
 
 #[test]
-#[allow(deprecated)]
-fn into_iter_as_slice() {
-    let vec = SmallVec::<u32, 2>::from(&[1, 2, 3][..]);
-    let mut iter = vec.clone().into_iter();
-    assert_eq!(iter.as_slice(), &[1, 2, 3]);
-    assert_eq!(iter.as_mut_slice(), &[1, 2, 3]);
-    iter.next();
-    assert_eq!(iter.as_slice(), &[2, 3]);
-    assert_eq!(iter.as_mut_slice(), &[2, 3]);
-    iter.next_back();
-    assert_eq!(iter.as_slice(), &[2]);
-    assert_eq!(iter.as_mut_slice(), &[2]);
-}
-
-#[test]
 fn into_iter_as_ref() {
     let vec = SmallVec::<u32, 2>::from(&[1, 2, 3][..]);
     let mut iter = vec.clone().into_iter();
@@ -1241,6 +1228,5 @@ fn panics_point_to_caller() {
     assert_panics_here!(v.extend_from_within(2..10));
     assert_panics_here!(v.extend_from_within_copy(2..10));
     assert_panics_here!(SmallVec::<i32, 2>::with_capacity(usize::MAX));
-    assert_panics_here!(SmallVec::<i32, 2>::inline_with_length([1, 2], 3));
     assert_panics_here!(SmallVec::<i32, 2>::new().leak());
 }

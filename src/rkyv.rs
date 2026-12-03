@@ -52,10 +52,10 @@ where Archived<Item>: Deserialize<Item, Deserializer>
         &self,
         deserializer: &mut Deserializer
     ) -> Result<SmallVec<Item, INLINE, Global>, Deserializer::Error> {
-        let mut result = SmallVec::<Item, INLINE, Global>::with_capacity(self.len());
+        let mut smallvec = SmallVec::<Item, INLINE, Global>::with_capacity(self.len());
         for item in self.as_slice() {
-            result.push(item.deserialize(deserializer)?);
+            smallvec.push(item.deserialize(deserializer)?);
         }
-        Ok(result)
+        Ok(smallvec)
     }
 }

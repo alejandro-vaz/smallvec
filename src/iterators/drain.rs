@@ -93,7 +93,7 @@ impl<Item, const INLINE: usize, Heap: Allocator> Drop for DropGuard<'_, '_, Item
                     let destination = pointer.add(start);
                     copy(source, destination, self.0.tail_len);
                 }
-                source_vec.length.add(self.0.tail_len);
+                source_vec.length.increase(self.0.tail_len);
             }
         }
     }
@@ -109,7 +109,7 @@ impl<'valid, Item: 'valid, const INLINE: usize, Heap: Allocator> Drop
 
         let mut vec = self.vec;
 
-        if SmallVec::<Item, INLINE, Heap>::IS_ZST {
+        if size_of::<Item>() == 0 {
             // ZSTs have no identity, so we don't need to move them around, we
             // only need to drop the correct amount. this can be
             // achieved by manipulating the Vec length instead of
@@ -117,7 +117,7 @@ impl<'valid, Item: 'valid, const INLINE: usize, Heap: Allocator> Drop
             unsafe {
                 let vec = vec.as_mut();
                 let old_len = vec.len();
-                vec.length.add(drop_len + self.tail_len);
+                vec.length.increase(drop_len + self.tail_len);
                 vec.truncate(old_len + self.tail_len);
             }
 
@@ -164,19 +164,6 @@ impl<Item, const INLINE: usize, Heap: Allocator> AsRef<[Item]> for Drain<'_, Ite
 }
 
 impl<Item, const INLINE: usize, Heap: Allocator> Drain<'_, Item, INLINE, Heap> {
-    #[deprecated(
-        since = "2.0.0-beta.3",
-        note = "use `<Drain<'_, Item, INLINE, Heap> as AsRef<[Item]>>::as_ref` instead"
-    )]
-    #[must_use]
-    #[inline(always)]
-    pub fn as_slice(&self) -> &[Item] { self.as_ref() }
-
-    /// The range from `self.vec.length` to `self.tail_start` contains elements
-    /// that have been moved out.
-    /// Fill that range as much as possible with new elements from the
-    /// `replace_with` iterator. Returns `true` if we filled the entire
-    /// range. (`replace_with.next()` didn’t return `None`.)
     #[inline]
     pub(crate) unsafe fn fill<I: Iterator<Item = Item>>(&mut self, replace_with: &mut I) -> bool {
         let vec = unsafe { self.vec.as_mut() };
@@ -190,7 +177,7 @@ impl<Item, const INLINE: usize, Heap: Allocator> Drain<'_, Item, INLINE, Heap> {
             // SAFETY: length < tail_start <= capacity
             unsafe {
                 vec.as_mut_ptr().add(length).write(new_item);
-                vec.length.add(1);
+                vec.length.increase(1);
             }
         }
         true

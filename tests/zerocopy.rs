@@ -1,3 +1,5 @@
+#![allow(missing_docs)]
+
 use {
     smallvec::SmallVec,
     zerocopy::{
@@ -19,7 +21,7 @@ fn zeroed_is_empty_and_inline() {
     let mut v: SmallVec<String, 4> = FromZeros::new_zeroed();
     assert!(v.is_empty());
     assert!(!v.spilled());
-    assert_eq!(v.capacity(), SmallVec::<String, 4>::inline_size());
+    assert_eq!(v.capacity(), SmallVec::<String, 4>::inline_capacity());
     for i in 0..10 {
         v.push(i.to_string());
     }

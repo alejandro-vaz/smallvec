@@ -30,7 +30,7 @@ impl<Item, const INLINE: usize, Heap: Allocator> AsRef<[Item]> for SmallVec<Item
     fn as_ref(&self) -> &[Item] {
         let (length, spilled) = self.length.parts();
         // SAFETY: all the elements in `..length` are initialized
-        unsafe { from_raw_parts(self.raw.as_ptr(spilled), length) }
+        unsafe { from_raw_parts(self.rawsmallvec.as_ptr(spilled), length) }
     }
 }
 #[cfg_attr(feature = "nightly", prepend(const))]
@@ -39,7 +39,7 @@ impl<Item, const INLINE: usize, Heap: Allocator> AsMut<[Item]> for SmallVec<Item
     fn as_mut(&mut self) -> &mut [Item] {
         let (length, spilled) = self.length.parts();
         // SAFETY: see above
-        unsafe { from_raw_parts_mut(self.raw.as_mut_ptr(spilled), length) }
+        unsafe { from_raw_parts_mut(self.rawsmallvec.as_mut_ptr(spilled), length) }
     }
 }
 
@@ -68,9 +68,7 @@ impl<Item, const INLINE: usize, Heap: Allocator> DerefMut for SmallVec<Item, INL
     #[inline(always)]
     fn deref_mut(&mut self) -> &mut Self::Target { self.as_mut() }
 }
-
 #[cfg(feature = "nightly")]
 unsafe impl<Item, const INLINE: usize, Heap: Allocator> Pure for SmallVec<Item, INLINE, Heap> {}
-
 #[cfg(feature = "stable-deref")]
 unsafe impl<Item, Heap: Allocator> StableDeref for SmallVec<Item, 0, Heap> {}

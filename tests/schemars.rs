@@ -1,4 +1,5 @@
-#![cfg(feature = "schemars")]
+#![allow(missing_docs)]
+
 use {
     schemars::schema_for,
     smallvec::SmallVec

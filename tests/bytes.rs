@@ -1,4 +1,4 @@
-// Adopted from `tests/test_buf_mut.rs` in the `bytes` crate.
+#![allow(missing_docs)]
 
 use bytes::BufMut as _;
 

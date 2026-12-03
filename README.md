@@ -22,12 +22,14 @@
 > an issue on the repo
 > if you find some unexpected behavior or have a request for a feature
 
-[Release notes](https://github.com/smallvec/smallvec/releases)
-
 Small vectors in various sizes. These store a certain number of elements
 inline, and fall back to the heap for larger allocations.  This can be a
 useful optimization for improving cache locality and reducing allocator
 traffic for workloads that fit within the inline buffer.
+
+> Fund SmallVec: <https://opencollective.com/smallvec>
+
+[![Servo Browser](https://servo.org/svg/servo-color-positive-no-container.svg)](https://servo.org)
 
 ## Example
 
@@ -72,8 +74,6 @@ v.sort();
 - `schemars`: implements `schemars::JsonSchema` for `SmallVec` when elements
   implement `JsonSchema`
 - `serde`: implements serde's serialization and deserialization
-- `specialization` (nightly): enables specialization,
-  improving performance on some cases
 - `stable-deref`: implements `StableDeref` for `SmallVec<Item, 0, Heap>`, the
   ones without inline capacity
 - `std`: implements the `std::io::Write` type for `SmallVec<u8, INLINE>`
@@ -85,7 +85,3 @@ v.sort();
 >
 > - SmallVec without any features enabled does not make use of the standard library.
 > - The `rayon` and `proptest` features implicitly require `std`.
-
-## Sponsors
-
-[![Servo Browser](https://servo.org/svg/servo-color-positive-no-container.svg)](https://servo.org)

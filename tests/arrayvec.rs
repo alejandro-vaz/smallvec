@@ -1,3 +1,5 @@
+#![allow(missing_docs)]
+
 use {
     arrayvec::ArrayVec,
     smallvec::SmallVec,

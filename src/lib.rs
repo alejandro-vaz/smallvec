@@ -11,7 +11,8 @@
         trusted_len,
         derive_const,
         const_clone,
-        const_default
+        const_default,
+        allocator_ext
     )
 )]
 
@@ -24,10 +25,13 @@ mod borsh;
 mod comparisons;
 mod conversions;
 mod error;
+mod extensions;
 mod iterators;
 mod locatedlength;
 #[cfg(feature = "malloc-size-of")]
 mod mallocsizeof;
+mod multithreading;
+mod outlives;
 mod range;
 mod rawsmallvec;
 mod references;
@@ -40,8 +44,6 @@ mod zerocopy;
 
 #[cfg(any(feature = "internals", feature = "nightly"))]
 use add_syntax::prepend;
-#[rustfmt::ignore]
-use alloc::vec;
 #[cfg(feature = "arbitrary")]
 use arbitrary::{
     Arbitrary,
@@ -66,8 +68,6 @@ use defmt::{
 #[cfg(feature = "encase")]
 use encase::impl_rts_array;
 pub use error::SmallVecError;
-#[cfg(feature = "internals")]
-pub use iterators::intoiter::IntoIter;
 #[cfg(feature = "proptest")]
 use proptest::{
     arbitrary::Arbitrary as Proptest,
@@ -100,7 +100,6 @@ use {
 use {
     alloc::{
         alloc::Global,
-        boxed::Box,
         vec::Vec
     },
     core::{
@@ -138,12 +137,11 @@ use {
             swap
         },
         slice::{
-            Iter,
-            IterMut,
             from_raw_parts,
             from_raw_parts_mut
         }
     },
+    outlives::Outlives,
     range::range
 };
 #[cfg_attr(feature = "internals", prepend(pub))]
@@ -151,6 +149,7 @@ use {
     iterators::{
         drain::Drain,
         extractif::ExtractIf,
+        intoiter::IntoIter,
         splice::Splice
     },
     locatedlength::LocatedLength,
@@ -159,25 +158,27 @@ use {
 
 #[doc = include_str!("../docs/SmallVec.md")]
 pub struct SmallVec<Item, const INLINE: usize, Heap: Allocator = Global> {
+    #[cfg(not(feature = "internals"))]
+    #[doc = include_str!("../docs/SmallVec/length.md")]
     length: LocatedLength<Item>,
-    raw: RawSmallVec<Item, INLINE>,
-    allocator: Heap
+    #[cfg(not(feature = "internals"))]
+    #[doc = include_str!("../docs/SmallVec/rawsmallvec.md")]
+    rawsmallvec: RawSmallVec<Item, INLINE>,
+    #[cfg(not(feature = "internals"))]
+    #[doc = include_str!("../docs/SmallVec/allocator.md")]
+    allocator: Heap,
+    #[cfg(feature = "internals")]
+    #[doc = include_str!("../docs/SmallVec/length.md")]
+    pub length: LocatedLength<Item>,
+    #[cfg(feature = "internals")]
+    #[doc = include_str!("../docs/SmallVec/rawsmallvec.md")]
+    pub rawsmallvec: RawSmallVec<Item, INLINE>,
+    #[cfg(feature = "internals")]
+    #[doc = include_str!("../docs/SmallVec/allocator.md")]
+    pub allocator: Heap
 }
 
-unsafe impl<Item: Send, const INLINE: usize, Heap: Allocator + Send> Send
-    for SmallVec<Item, INLINE, Heap>
-{
-}
-unsafe impl<Item: Sync, const INLINE: usize, Heap: Allocator + Sync> Sync
-    for SmallVec<Item, INLINE, Heap>
-{
-}
-
-impl<Item, const INLINE: usize> Default for SmallVec<Item, INLINE, Global> {
-    #[inline(always)]
-    fn default() -> Self { Self::new() }
-}
-
+#[allow(missing_docs)]
 impl<Item, const INLINE: usize> SmallVec<Item, INLINE, Global> {
     #[inline(always)]
     pub const fn new() -> SmallVec<Item, INLINE, Global> { Self::new_in(Global) }
@@ -220,38 +221,11 @@ impl<Item, const INLINE: usize> SmallVec<Item, INLINE, Global> {
         // SAFETY: all the members in 0..S are initialized
         Self {
             length: LocatedLength::new(S, false),
-            raw: RawSmallVec {
+            rawsmallvec: RawSmallVec {
                 inline: ManuallyDrop::new(buf)
             },
             allocator: Global
         }
-    }
-
-    #[inline]
-    #[track_caller]
-    pub fn inline_with_length(buf: [Item; INLINE], length: usize) -> Self {
-        assert!(length <= INLINE);
-        // SAFETY: all the members in 0..length are initialized
-        let mut vec = Self {
-            length: LocatedLength::new(length, false),
-            raw: RawSmallVec {
-                inline: ManuallyDrop::new(buf.map(MaybeUninit::new))
-            },
-            allocator: Global
-        };
-        // Deallocate the remaining elements so no memory is leaked.
-        unsafe {
-            // SAFETY: both the input and output pointers are in range of the
-            // stack allocation
-            let remainder_ptr = vec.raw.as_mut_ptr_inline().add(length);
-            let remainder_len = INLINE - length;
-
-            // SAFETY: the values are initialized, so dropping them here is
-            // fine.
-            slice_from_raw_parts_mut(remainder_ptr, remainder_len).drop_in_place();
-        }
-
-        vec
     }
 
     /// Constructs a new `SmallVec` on the stack from a buffer without copying
@@ -276,85 +250,35 @@ impl<Item, const INLINE: usize> SmallVec<Item, INLINE, Global> {
     ///
     /// `length <= INLINE`, and all the elements in `buf[..length]` must be
     /// initialized
-    #[inline]
+    #[inline(always)]
     pub const unsafe fn inline_with_length_unchecked(
-        buf: [MaybeUninit<Item>; INLINE],
+        buffer: [MaybeUninit<Item>; INLINE],
         length: usize
     ) -> Self {
         Self {
             length: LocatedLength::new(length, false),
-            raw: RawSmallVec {
-                inline: ManuallyDrop::new(buf)
+            rawsmallvec: RawSmallVec {
+                inline: ManuallyDrop::new(buffer)
             },
             allocator: Global
         }
     }
-
-    #[inline(always)]
-    #[deprecated(since = "2.0.0-beta.3", note = "use `From::<Vec<T>>::from` instead")]
-    pub fn from_vec(vec: Vec<Item, Global>) -> Self { vec.into() }
-
-    #[inline(always)]
-    #[deprecated(since = "2.0.0-beta.3", note = "use `From::<&[Item]>::from` instead")]
-    pub fn from_slice_copy(slice: &[Item]) -> Self
-    where Item: Clone {
-        Self::from(slice)
-    }
-
-    /// Decomposes the vector into its complete representation.
-    ///
-    /// Unlike a `(ptr, len, cap)` triple, this works for inline vectors too:
-    /// the `LocatedLength` says which member of `RawSmallVec` is active.
-    ///
-    /// The parts own the elements and (if spilled) the heap buffer. Dropping
-    /// them leaks both; pass them to [`parts`](Self::parts) to get
-    /// a SmallVec back.
-    #[inline(always)]
-    #[must_use = "dropping the parts leaks the elements and the heap buffer"]
-    #[cfg(feature = "internals")]
-    #[deprecated(since = "2.0.0-beta.4", note = "")]
-    pub fn into_parts(self) -> (LocatedLength<Item>, RawSmallVec<Item, INLINE>) { self.into() }
-
-    /// Rebuilds a `SmallVec` from the parts returned by
-    /// [`into_parts`](Self::into_parts).
-    ///
-    /// # Safety
-    ///
-    /// - `raw` is a valid `RawSmallVec`, and its active member is the one
-    ///   `length` says: `heap` if `length.is_spilled()`, otherwise `inline`.
-    /// - The first `length.len()` elements of the active buffer are
-    ///   initialized, and `length.len()` does not exceed its capacity.
-    /// - If `length.is_spilled()`, the capacity is greater than `INLINE` and
-    ///   the pointer was allocated by `Global` with
-    ///   `Layout::array::<Item>(capacity)`.
-    /// - The parts are not used again afterwards.
-    #[inline(always)]
-    #[cfg(feature = "internals")]
-    pub unsafe fn parts(length: LocatedLength<Item>, raw: RawSmallVec<Item, INLINE>) -> Self {
-        unsafe { Self::parts_in(length, raw, Global) }
-    }
 }
 
+#[allow(missing_docs)]
 impl<Item, const INLINE: usize, Heap: Allocator> SmallVec<Item, INLINE, Heap> {
-    const IS_ZST: bool = size_of::<Item>() == 0;
-
-    /// Sets the length of a vector.
-    ///
-    /// This will explicitly set the size of the vector, without actually
-    /// modifying its buffers, so it is up to the caller to ensure that the
-    /// vector is actually the specified size.
-    ///
-    /// # Safety
-    ///
-    /// `new_len <= self.capacity()` must be true, and all the elements in the
-    /// range `..self.length` must be initialized.
     #[inline(always)]
-    pub unsafe fn set_len(&mut self, new_len: usize) {
-        self.length = LocatedLength::new(new_len, self.length.is_spilled());
+    pub const unsafe fn set_len(&mut self, length: usize) {
+        self.length = LocatedLength::new(length, self.length.spilled());
     }
 
-    #[inline]
-    pub const fn inline_size() -> usize {
+    #[inline(always)]
+    pub const unsafe fn relocate(&mut self, spilled: bool) {
+        self.length = LocatedLength::new(self.length.len(), spilled);
+    }
+
+    #[inline(always)]
+    pub const fn inline_capacity() -> usize {
         if size_of::<Item>() == 0 {
             usize::MAX
         } else {
@@ -365,18 +289,17 @@ impl<Item, const INLINE: usize, Heap: Allocator> SmallVec<Item, INLINE, Heap> {
     #[inline(always)]
     pub const fn len(&self) -> usize { self.length.len() }
 
-    #[must_use]
     #[inline(always)]
     pub const fn is_empty(&self) -> bool { self.len() == 0 }
 
     #[inline(always)]
     pub const fn capacity(&self) -> usize {
         // SAFETY: the tag tells which member is active
-        unsafe { self.raw.capacity(self.length.is_spilled()) }
+        unsafe { self.rawsmallvec.capacity(self.length.spilled()) }
     }
 
     #[inline(always)]
-    pub const fn spilled(&self) -> bool { self.length.is_spilled() }
+    pub const fn spilled(&self) -> bool { self.length.spilled() }
 
     #[track_caller]
     #[inline]
@@ -520,7 +443,7 @@ impl<Item, const INLINE: usize, Heap: Allocator> SmallVec<Item, INLINE, Heap> {
     }
 
     #[track_caller]
-    #[inline]
+    #[inline(always)]
     pub fn splice<Range: RangeBounds<usize>, Iterable: IntoIterator<Item = Item>>(
         &mut self,
         range: Range,
@@ -538,90 +461,42 @@ impl<Item, const INLINE: usize, Heap: Allocator> SmallVec<Item, INLINE, Heap> {
     #[inline]
     #[must_use]
     pub fn push_mut(&mut self, value: Item) -> &mut Item {
-        let length = self.len();
-        if length == self.capacity() {
-            self.reserve(1);
-        }
-
+        self.reserve(1);
         // SAFETY: `length < capacity` after the reserve,
         //         so the offset stays in bounds of the allocation.
-        let pointer = unsafe { self.as_mut_ptr().add(length) };
-        // SAFETY: we allocated enough space in case it wasn't enough, so the
-        // address is valid for writes.
-        unsafe { pointer.write(value) };
-
-        // LEGAL: all elements in `0..length + 1` are initialized.
-        {
-            // This block is an exact copy of `self.set_len`.
-            // We have to do this so that Miri doesn't report a "Stacked
-            // Borrows" rule violation. See PR/406
-
-            // SAFETY: we have wrote the value to the address already
-            unsafe {
-                self.length.add(1);
-            }
-        }
-
-        // SAFETY: `pointer` is aligned, non-null and points to the element
-        // initialized         above; the borrow is tied to `&mut self`,
-        // so it is exclusive.
-        unsafe { &mut *pointer }
-    }
-
-    #[inline]
-    pub fn pop(&mut self) -> Option<Item> {
-        let length = self.len();
-        if length == 0 {
-            return None;
-        }
-        let new_len = length - 1;
-        // SAFETY: new_len < length since length is non-zero and
-        // we are returning ownership of the current value.
+        let pointer = unsafe { self.as_mut_ptr().add(self.len()) };
+        // SAFETY: pointer is a valid reference because we are writing into it
+        // and new element increases length by one
         unsafe {
-            self.length.sub(1);
+            pointer.write(value);
+            self.length.increase(1);
+            pointer.as_mut_unchecked()
         }
-        // SAFETY: this element was initialized and we just gave up ownership of
-        // it, so we can give it away
-        let value = unsafe { self.as_mut_ptr().add(new_len).read() };
-        Some(value)
     }
 
-    #[inline]
-    pub fn pop_if(&mut self, predicate: impl FnOnce(&mut Item) -> bool) -> Option<Item> {
-        let last = self.last_mut()?;
-        if predicate(last) { self.pop() } else { None }
+    #[inline(always)]
+    pub fn pop(&mut self) -> Option<Item> {
+        // SAFETY: element is initialized and length is not zero
+        (self.len() != 0).then(|| unsafe {
+            self.length.decrease(1);
+            self.as_mut_ptr().add(self.len()).read()
+        })
     }
 
-    #[inline]
-    pub fn append<const M: usize>(&mut self, other: &mut SmallVec<Item, M, Heap>) {
-        // can't overflow since both are smaller than isize::MAX and 2 *
-        // isize::MAX < usize::MAX
-        let length = self.len();
-        let other_len = other.len();
-        let total_len = length + other_len;
-        if total_len > self.capacity() {
-            self.reserve(other_len);
-        }
-
-        // SAFETY: see `Self::push`
-        let pointer = unsafe { self.as_mut_ptr().add(length) };
-        unsafe { other.set_len(0) }
-        // SAFETY: we have a mutable reference to each vector and each uniquely
-        // owns its memory. so the ranges can't overlap
-        unsafe { copy_nonoverlapping(other.as_ptr(), pointer, other_len) };
-        unsafe { self.length.add(other_len) }
+    #[inline(always)]
+    pub fn pop_if(&mut self, condition: impl FnOnce(&mut Item) -> bool) -> Option<Item> {
+        condition(self.last_mut()?).then(|| self.pop()).flatten()
     }
 
-    #[inline]
+    #[inline(always)]
     #[track_caller]
     pub fn grow(&mut self, new_capacity: usize) {
-        if let Err(error) = self.try_grow(new_capacity) {
-            error.handle()
-        }
+        self.try_grow(new_capacity)
+            .unwrap_or_else(SmallVecError::handle)
     }
 
     pub fn try_grow(&mut self, new_capacity: usize) -> Result<(), SmallVecError> {
-        if Self::IS_ZST {
+        if size_of::<Item>() == 0 {
             return Ok(());
         }
 
@@ -630,17 +505,17 @@ impl<Item, const INLINE: usize, Heap: Allocator> SmallVec<Item, INLINE, Heap> {
             return Ok(());
         }
 
-        if new_capacity > Self::inline_size() {
+        if new_capacity > Self::inline_capacity() {
             // SAFETY: we checked all the preconditions
             let result = unsafe {
-                self.raw
+                self.rawsmallvec
                     .try_grow_raw(self.length, new_capacity, &self.allocator)
             };
 
             if result.is_ok() {
                 // SAFETY: the allocation succeeded, so self.raw.heap is now
                 // active
-                self.length.set_location::<true>();
+                self.length.relocate::<true>();
             }
             result
         } else {
@@ -648,7 +523,7 @@ impl<Item, const INLINE: usize, Heap: Allocator> SmallVec<Item, INLINE, Heap> {
             if spilled {
                 unsafe {
                     // SAFETY: heap member is active
-                    let pointer = self.raw.heap;
+                    let pointer = self.rawsmallvec.heap;
 
                     // inline member is now active
 
@@ -656,7 +531,7 @@ impl<Item, const INLINE: usize, Heap: Allocator> SmallVec<Item, INLINE, Heap> {
                     // so the copy is within bounds of the inline member
                     copy_nonoverlapping(
                         pointer.as_ptr().cast(),
-                        self.raw.as_mut_ptr_inline(),
+                        self.rawsmallvec.as_mut_ptr_inline(),
                         length
                     );
                     drop(DropDealloc {
@@ -665,19 +540,18 @@ impl<Item, const INLINE: usize, Heap: Allocator> SmallVec<Item, INLINE, Heap> {
                         align: align_of::<Item>(),
                         allocator: &self.allocator
                     });
-                    self.length.set_location::<false>();
+                    self.length.relocate::<false>();
                 }
             }
             Ok(())
         }
     }
 
-    #[inline]
+    #[inline(always)]
     #[track_caller]
     pub fn reserve(&mut self, additional: usize) {
-        if let Err(error) = self.try_reserve(additional) {
-            error.handle()
-        }
+        self.try_reserve(additional)
+            .unwrap_or_else(SmallVecError::handle)
     }
 
     #[inline]
@@ -702,42 +576,21 @@ impl<Item, const INLINE: usize, Heap: Allocator> SmallVec<Item, INLINE, Heap> {
     }
 
     #[inline]
-    #[track_caller]
-    pub fn reserve_exact(&mut self, additional: usize) {
-        if let Err(error) = self.try_reserve_exact(additional) {
-            error.handle()
-        }
-    }
-
-    #[inline]
-    pub fn try_reserve_exact(&mut self, additional: usize) -> Result<(), SmallVecError> {
-        if additional > self.capacity() - self.len() {
-            let new_capacity = self
-                .len()
-                .checked_add(additional)
-                .ok_or(SmallVecError::CapacityOverflow)?;
-            self.try_grow(new_capacity)
-        } else {
-            Ok(())
-        }
-    }
-
-    #[inline]
     pub fn shrink_to_fit(&mut self) {
         let (length, spilled) = self.length.parts();
         if !spilled {
             return;
         }
-        if length <= Self::inline_size() {
+        if length <= Self::inline_capacity() {
             // SAFETY: spilled is true, so the heap member is active
             unsafe {
-                let pointer = self.raw.heap;
+                let pointer = self.rawsmallvec.heap;
                 copy_nonoverlapping(
                     pointer.as_ptr().cast(),
-                    self.raw.as_mut_ptr_inline(),
+                    self.rawsmallvec.as_mut_ptr_inline(),
                     length
                 );
-                self.length.set_location::<false>();
+                self.length.relocate::<false>();
                 Allocator::deallocate(
                     &self.allocator,
                     pointer.cast(),
@@ -753,7 +606,7 @@ impl<Item, const INLINE: usize, Heap: Allocator> SmallVec<Item, INLINE, Heap> {
             // Item can't be a ZST because SmallVec<ZST, INLINE, Global> is
             // never spilled.
             unsafe {
-                self.raw
+                self.rawsmallvec
                     .try_grow_raw(self.length, length, &self.allocator)
                     .unwrap_or_else(SmallVecError::handle)
             };
@@ -767,19 +620,19 @@ impl<Item, const INLINE: usize, Heap: Allocator> SmallVec<Item, INLINE, Heap> {
             return;
         }
         // SAFETY: the vector is spilled, so the heap member is active
-        let capacity = unsafe { self.raw.heap.len() };
+        let capacity = unsafe { self.rawsmallvec.heap.len() };
         if capacity > min_capacity {
             let target = length.max(min_capacity);
-            if target <= Self::inline_size() {
+            if target <= Self::inline_capacity() {
                 // SAFETY: spilled is true, so the heap member is active
                 unsafe {
-                    let pointer = self.raw.heap;
+                    let pointer = self.rawsmallvec.heap;
                     copy_nonoverlapping(
                         pointer.as_ptr().cast(),
-                        self.raw.as_mut_ptr_inline(),
+                        self.rawsmallvec.as_mut_ptr_inline(),
                         length
                     );
-                    self.length.set_location::<false>();
+                    self.length.relocate::<false>();
                     Allocator::deallocate(
                         &self.allocator,
                         pointer.cast(),
@@ -795,7 +648,7 @@ impl<Item, const INLINE: usize, Heap: Allocator> SmallVec<Item, INLINE, Heap> {
                 // Item can't be a ZST because SmallVec<ZST, INLINE, Global> is
                 // never spilled.
                 unsafe {
-                    self.raw
+                    self.rawsmallvec
                         .try_grow_raw(self.length, target, &self.allocator)
                         .unwrap_or_else(SmallVecError::handle)
                 };
@@ -805,14 +658,11 @@ impl<Item, const INLINE: usize, Heap: Allocator> SmallVec<Item, INLINE, Heap> {
 
     #[inline]
     pub fn truncate(&mut self, length: usize) {
-        let old_len = self.len();
-        if length < old_len {
-            // SAFETY: we set `length` to a smaller value
-            // then we drop the previously initialized elements
+        if let Some(slice) = self.get_mut(length..) {
+            // SAFETY: we drop the elements in place and adjust the length
             unsafe {
+                (&raw mut *slice).drop_in_place();
                 self.set_len(length);
-                slice_from_raw_parts_mut(self.as_mut_ptr().add(length), old_len - length)
-                    .drop_in_place();
             }
         }
     }
@@ -820,17 +670,11 @@ impl<Item, const INLINE: usize, Heap: Allocator> SmallVec<Item, INLINE, Heap> {
     #[inline]
     #[track_caller]
     pub fn swap_remove(&mut self, index: usize) -> Item {
-        #[cold]
-        #[inline(never)]
-        #[track_caller]
-        fn assert_failed(index: usize, length: usize) -> ! {
-            panic!("swap_remove index (is {index}) should be < length (is {length})");
-        }
-
         let length = self.len();
-        if index >= length {
-            assert_failed(index, length);
-        }
+        assert!(
+            index < length,
+            "swap_remove index (is {index}) should be < length (is {length})"
+        );
         // This can't overflow since `length > index >= 0`
         let new_len = length - 1;
         unsafe {
@@ -840,40 +684,26 @@ impl<Item, const INLINE: usize, Heap: Allocator> SmallVec<Item, INLINE, Heap> {
             let value = self.as_ptr().add(index).read();
             let base_ptr = self.as_mut_ptr();
             copy(base_ptr.add(new_len), base_ptr.add(index), 1);
-            self.length.sub(1);
+            self.length.decrease(1);
             value
         }
     }
 
-    #[inline]
-    pub fn clear(&mut self) {
-        // SAFETY: we set `length` to a smaller value
-        // then we drop the previously initialized elements
-        unsafe {
-            let old_len = self.len();
-            self.set_len(0);
-            slice_from_raw_parts_mut(self.as_mut_ptr(), old_len).drop_in_place();
-        }
-    }
+    #[inline(always)]
+    pub fn clear(&mut self) { self.truncate(0) }
 
     #[inline]
     #[track_caller]
     pub fn remove(&mut self, index: usize) -> Item {
-        #[cold]
-        #[inline(never)]
-        #[track_caller]
-        fn assert_failed(index: usize, length: usize) -> ! {
-            panic!("removal index (is {index}) should be < length (is {length})");
-        }
-
         let length = self.len();
-        if index >= length {
-            assert_failed(index, length);
-        }
+        assert!(
+            index < length,
+            "removal index (is {index}) should be < length (is {length})"
+        );
         let new_len = length - 1;
         unsafe {
             // SAFETY: new_len < length
-            self.length.sub(1);
+            self.length.decrease(1);
             let pointer = self.as_mut_ptr();
             let ith = pointer.add(index);
             // This item is initialized since index < length
@@ -928,7 +758,7 @@ impl<Item, const INLINE: usize, Heap: Allocator> SmallVec<Item, INLINE, Heap> {
 
             // SAFETY: we have wrote the value to the address already
             unsafe {
-                self.length.add(1);
+                self.length.increase(1);
             }
         }
 
@@ -938,68 +768,25 @@ impl<Item, const INLINE: usize, Heap: Allocator> SmallVec<Item, INLINE, Heap> {
         unsafe { &mut *pointer }
     }
 
-    #[deprecated(
-        since = "2.0.0-beta.3",
-        note = "use `<SmallVec<Item, INLINE, Heap> as AsRef<[Item]>>::as_ref` instead"
-    )]
-    #[inline(always)]
-    pub fn as_slice(&self) -> &[Item] { self.as_ref() }
-
-    #[deprecated(
-        since = "2.0.0-beta.3",
-        note = "use `<SmallVec<Item, INLINE, Heap> as AsMut<[Item]>>::as_mut` instead"
-    )]
-    #[inline(always)]
-    pub fn as_mut_slice(&mut self) -> &mut [Item] { self.as_mut() }
-
     #[inline(always)]
     pub const fn as_ptr(&self) -> *const Item {
         // SAFETY: the tag tells which member is active
-        unsafe { self.raw.as_ptr(self.length.is_spilled()) }
+        unsafe { self.rawsmallvec.as_ptr(self.length.spilled()) }
     }
 
     #[inline(always)]
     pub const fn as_mut_ptr(&mut self) -> *mut Item {
         // SAFETY: see above
-        unsafe { self.raw.as_mut_ptr(self.length.is_spilled()) }
+        unsafe { self.rawsmallvec.as_mut_ptr(self.length.spilled()) }
     }
 
     #[inline(always)]
-    #[deprecated(since = "2.0.0", note = "use `Into::<Vec<Item>>::into` instead")]
-    pub fn into_vec(self) -> Vec<Item, Heap> { self.into() }
-
-    #[inline(always)]
-    #[deprecated(since = "2.0.0", note = "use `Into::<Box<[Item]>>::into` instead")]
-    pub fn into_boxed_slice(self) -> Box<[Item], Heap> { self.into() }
-
-    #[inline]
-    #[deprecated(
-        since = "2.0.0-alpha.13",
-        note = "use `TryInto::<[Item; INLINE]>::try_into` instead"
-    )]
-    pub fn into_inner(self) -> Result<[Item; INLINE], Self> {
-        if self.len() != INLINE {
-            Err(self)
-        } else {
-            // when `this` is dropped, the buffer is deallocated if it is
-            // spilled.
-            let mut this = self;
-            // SAFETY: we release ownership of the elements we hold
-            unsafe {
-                this.set_len(0);
-            }
-            let pointer = this.as_ptr() as *const [Item; INLINE];
-            // SAFETY: these elements are initialized since the length was
-            // `INLINE`
-            unsafe { Ok(pointer.read()) }
-        }
+    pub fn retain<Condition: FnMut(&Item) -> bool>(&mut self, mut condition: Condition) {
+        self.retain_mut(|item| condition(item))
     }
 
-    #[inline(always)]
-    pub fn retain<F: FnMut(&Item) -> bool>(&mut self, mut f: F) { self.retain_mut(|elem| f(elem)) }
-
     #[inline]
-    pub fn retain_mut<F: FnMut(&mut Item) -> bool>(&mut self, mut f: F) {
+    pub fn retain_mut<Condition: FnMut(&mut Item) -> bool>(&mut self, mut condition: Condition) {
         let original_len = self.len();
 
         if original_len == 0 {
@@ -1049,7 +836,7 @@ impl<Item, const INLINE: usize, Heap: Allocator> SmallVec<Item, INLINE, Heap> {
         loop {
             // SAFETY: read < original_len
             let cur = unsafe { self.get_unchecked_mut(read) };
-            if !f(cur) {
+            if !condition(cur) {
                 break;
             }
             read += 1;
@@ -1075,7 +862,7 @@ impl<Item, const INLINE: usize, Heap: Allocator> SmallVec<Item, INLINE, Heap> {
         while g.read < g.original_len {
             // SAFETY: `read` is always less than original_len.
             let cur = unsafe { &mut *pointer.add(g.read) };
-            if !f(cur) {
+            if !condition(cur) {
                 // Advance `read` early to avoid double drop if `drop_in_place`
                 // panicked.
                 g.read += 1;
@@ -1108,12 +895,11 @@ impl<Item, const INLINE: usize, Heap: Allocator> SmallVec<Item, INLINE, Heap> {
     }
 
     #[inline(always)]
-    pub fn dedup_by_key<F, K>(&mut self, mut key: F)
-    where
-        F: FnMut(&mut Item) -> K,
-        K: PartialEq<K>
-    {
-        self.dedup_by(|a, b| key(a) == key(b));
+    pub fn dedup_by_key<Condition: FnMut(&mut Item) -> Key, Key: PartialEq<Key>>(
+        &mut self,
+        mut condition: Condition
+    ) {
+        self.dedup_by(|a, b| condition(a) == condition(b));
     }
 
     #[inline]
@@ -1147,43 +933,35 @@ impl<Item, const INLINE: usize, Heap: Allocator> SmallVec<Item, INLINE, Heap> {
     }
 
     #[inline]
-    pub fn resize_with<F>(&mut self, new_len: usize, f: F)
-    where F: FnMut() -> Item {
-        let old_len = self.len();
-        if old_len < new_len {
-            self.extend(repeat_with(f).take(new_len - old_len));
-        } else if old_len > new_len {
-            self.truncate(new_len);
+    pub fn resize_with<Generator: FnMut() -> Item>(&mut self, to: usize, generator: Generator) {
+        let length = self.len();
+        if length < to {
+            self.extend(repeat_with(generator).take(to - length));
+        } else {
+            self.truncate(to);
         }
     }
 
     #[track_caller]
     #[inline]
-    pub fn leak<'valid>(self) -> &'valid mut [Item] {
+    pub fn leak<'valid>(self) -> &'valid mut [Item]
+    where Heap: Outlives<'valid> {
         let (length, spilled) = self.length.parts();
-        if !spilled {
-            panic!(
-                "SmallVec::leak() called on inline (stack) SmallVec, which cannot be safely leaked"
-            );
-        }
-        let mut me = ManuallyDrop::new(self);
-        unsafe { from_raw_parts_mut(me.raw.as_mut_ptr(true), length) }
+        assert!(
+            spilled,
+            "SmallVec::leak() called on inline (stack) SmallVec, which cannot be safely leaked"
+        );
+        unsafe { from_raw_parts_mut(ManuallyDrop::new(self).rawsmallvec.as_mut_ptr(true), length) }
     }
 
-    /// Returns the remaining spare capacity of the vector as a slice of
-    /// `MaybeUninit<Item>`.
-    ///
-    /// The returned slice can be used to fill the vector with data (e.g. by
-    /// reading from a file) before marking the data as initialized using the
-    /// [`set_len`](Self::set_len) method.
     #[inline]
     pub fn spare_capacity_mut(&mut self) -> &mut [MaybeUninit<Item>] {
         let (length, spilled) = self.length.parts();
+        // SAFETY: all preconditions checked
         unsafe {
-            let capacity = self.raw.capacity(spilled);
             from_raw_parts_mut(
-                self.raw.as_mut_ptr(spilled).add(length) as *mut MaybeUninit<Item>,
-                capacity - length
+                self.rawsmallvec.as_mut_ptr(spilled).add(length).cast(),
+                self.rawsmallvec.capacity(spilled) - length
             )
         }
     }
@@ -1203,7 +981,7 @@ impl<Item, const INLINE: usize, Heap: Allocator> SmallVec<Item, INLINE, Heap> {
         unsafe {
             let destination = self.as_mut_ptr().add(l);
             copy_nonoverlapping(source, destination, length);
-            self.length.add(length);
+            self.length.increase(length);
         }
     }
 
@@ -1226,7 +1004,7 @@ impl<Item, const INLINE: usize, Heap: Allocator> SmallVec<Item, INLINE, Heap> {
             let l = self.len();
             let pointer = self.as_mut_ptr();
             copy_nonoverlapping(pointer.add(start), pointer.add(l), length);
-            self.length.add(length);
+            self.length.increase(length);
         }
     }
 
@@ -1249,147 +1027,115 @@ impl<Item, const INLINE: usize, Heap: Allocator> SmallVec<Item, INLINE, Heap> {
             copy_nonoverlapping(other.as_ptr(), ith_ptr, length);
 
             // SAFETY: all the elements are initialized
-            self.length.add(length);
+            self.length.increase(length);
         }
     }
 
-    #[inline]
+    #[inline(always)]
     pub const fn new_in(allocator: Heap) -> SmallVec<Item, INLINE, Heap> {
         Self {
             length: LocatedLength::new(0, false),
-            raw: RawSmallVec::new(),
+            rawsmallvec: RawSmallVec::new(),
             allocator
         }
     }
 
+    #[inline]
     pub fn try_with_capacity_in(capacity: usize, allocator: Heap) -> Result<Self, SmallVecError> {
         let mut this = Self::new_in(allocator);
-        if capacity > Self::inline_size() && !Self::IS_ZST {
+        if capacity > Self::inline_capacity() && size_of::<Item>() != 0 {
             // SAFETY: we checked all the preconditions
             unsafe {
-                this.raw
-                    .try_grow_raw(LocatedLength::new(0, false), capacity, &this.allocator)
+                this.rawsmallvec.try_grow_raw(
+                    LocatedLength::new(0, false),
+                    capacity,
+                    &this.allocator
+                )
             }?;
 
             // SAFETY: the allocation succeeded, so self.raw.heap is now active
-            this.length.set_location::<true>();
+            this.length.relocate::<true>();
         }
         Ok(this)
     }
 
     #[track_caller]
-    #[inline]
+    #[inline(always)]
     pub fn with_capacity_in(capacity: usize, allocator: Heap) -> Self {
-        match Self::try_with_capacity_in(capacity, allocator) {
-            Ok(vec) => vec,
-            Err(error) => error.handle()
-        }
+        SmallVec::try_with_capacity_in(capacity, allocator).unwrap_or_else(SmallVecError::handle)
     }
 
     #[inline(always)]
     #[must_use = "dropping the parts leaks the elements and the heap buffer"]
     #[cfg(feature = "internals")]
-    #[deprecated(since = "2.0.0-beta.4", note = "")]
-    pub fn into_parts_with_allocator(
-        self
-    ) -> (LocatedLength<Item>, RawSmallVec<Item, INLINE>, Heap) {
-        self.into()
-    }
-
-    /// # Safety
-    ///
-    /// Same contract as [`SmallVec::parts`], except that a heap buffer
-    /// must have been allocated by `allocator` (or an equivalent one).
-    #[inline]
-    #[cfg(feature = "internals")]
-    pub unsafe fn parts_in(
-        length: LocatedLength<Item>,
-        raw: RawSmallVec<Item, INLINE>,
-        allocator: Heap
-    ) -> Self {
-        Self {
-            length,
-            raw,
-            allocator
-        }
-    }
-}
-
-impl<Item: Clone, const INLINE: usize, Heap: Allocator> SmallVec<Item, INLINE, Heap> {
-    #[inline]
-    pub fn resize(&mut self, length: usize, value: Item) {
-        let old_len = self.len();
-        if length > old_len {
-            self.extend(repeat_n(value, length - old_len));
-        } else {
-            self.truncate(length);
-        }
+    pub fn parts(self) -> (LocatedLength<Item>, RawSmallVec<Item, INLINE>, Heap) {
+        let smallvec = ManuallyDrop::new(self);
+        // SAFETY: `this` is never dropped or used again, so each field is moved
+        // out exactly once and `Drop for SmallVec` never runs.
+        (
+            smallvec.length,
+            unsafe { (&raw const smallvec.rawsmallvec).read() },
+            unsafe { (&raw const smallvec.allocator).read() }
+        )
     }
 
     #[inline(always)]
-    #[deprecated(since = "2.0.0-beta.3", note = "use `Extend::<&Item>::extend` instead")]
-    pub fn extend_from_slice(&mut self, other: &[Item]) { self.extend(other.iter()) }
-
-    #[track_caller]
-    #[inline]
-    pub fn extend_from_within(&mut self, bounds: impl RangeBounds<usize>) {
-        let range = range(bounds, self.len());
-        self.reserve(range.len());
-
-        // SAFETY: The call to `reserve` ensures that the capacity is large
-        // enough. The range is within bounds through the use of
-        // `core::slice::range`.
-        unsafe {
-            self.extend_from_within_fallback(range);
+    pub fn resize(&mut self, to: usize, value: Item)
+    where Item: Clone {
+        if let Some(length) = to.checked_sub(self.len()) {
+            self.extend(repeat_n(value, length));
+        } else {
+            self.truncate(to);
         }
     }
-}
 
-impl<Item, const INLINE: usize, Heap: Allocator + Clone> SmallVec<Item, INLINE, Heap> {
-    /// Splits the collection into two at the given index.
-    ///
-    /// Returns a newly allocated vector containing the elements in the range
-    /// `[at, length)`. After the call, the original vector will be left
-    /// containing the elements `[0, at)` with its previous capacity
-    /// unchanged.
-    ///
-    /// - If you want to take ownership of the entire contents and capacity of
-    ///   the vector, see [`core::mem::take`] or [`core::mem::replace`].
-    /// - If you don't need the returned vector at all, see
-    ///   [`SmallVec::truncate`].
-    /// - If you want to take ownership of an arbitrary subslice, or you don't
-    ///   necessarily want to store the removed items in a vector, see
-    ///   [`SmallVec::drain`].
-    ///
-    /// # Panics
-    ///
-    /// Panics if `at > length`.
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// let mut vec = vec![1, 2, 3];
-    /// let vec2 = vec.split_off(1);
-    /// assert_eq!(vec, [1]);
-    /// assert_eq!(vec2, [2, 3]);
-    /// ```
+    #[track_caller]
+    #[inline]
+    pub fn extend_from_within(&mut self, bounds: impl RangeBounds<usize>)
+    where Item: Clone {
+        let source = range(bounds, self.len());
+        self.reserve(source.len());
+        let start = source.start;
+        let length = source.len();
+
+        // SAFETY: The caller ensures that the vector has spare capacity
+        // for at least `source.len()` elements. This implies that the loop
+        // operates on valid memory.
+        unsafe {
+            let pointer = self.as_mut_ptr();
+            let destination = pointer.add(self.len());
+            let source = pointer.add(start);
+            let mut guard = DropGuard {
+                pointer: destination,
+                length: 0
+            };
+            for i in 0..length {
+                let val = (*source.add(i)).clone();
+                destination.add(i).write(val);
+                guard.length += 1;
+            }
+            _ = ManuallyDrop::new(guard);
+            self.length.increase(length);
+        }
+    }
+
     #[inline]
     #[track_caller]
-    pub fn split_off(&mut self, at: usize) -> Self {
-        let length = self.len();
-        assert!(at <= length);
-
-        let other_len = length - at;
-        let mut other = Self::with_capacity_in(other_len, self.allocator.clone());
-
-        // Unsafely `set_len` and copy items to `other`.
+    pub fn split_off(&mut self, position: usize) -> Self
+    where Heap: Clone {
+        let remaining = self.len().strict_sub(position);
+        let mut smallvec = SmallVec::with_capacity_in(remaining, self.allocator.clone());
+        // SAFETY: move the remaining elements from self to smallvec
         unsafe {
-            self.set_len(at);
-            other.set_len(other_len);
-
-            copy_nonoverlapping(self.as_ptr().add(at), other.as_mut_ptr(), other_len);
+            copy_nonoverlapping(
+                self.as_ptr().add(position),
+                smallvec.as_mut_ptr(),
+                remaining
+            );
+            self.set_len(position);
+            smallvec.set_len(remaining);
         }
-        other
+        smallvec
     }
 }
 
@@ -1436,11 +1182,11 @@ impl<#[cfg_attr(feature = "nightly", may_dangle)] Item, const INLINE: usize, Hea
     fn drop(&mut self) {
         let (length, spilled) = self.length.parts();
         // SAFETY: the tag tells which member is active
-        let pointer = unsafe { self.raw.as_mut_ptr(spilled) };
+        let pointer = unsafe { self.rawsmallvec.as_mut_ptr(spilled) };
         // SAFETY: see above
         unsafe {
             let _drop_dealloc = if spilled {
-                let capacity = self.raw.heap.len();
+                let capacity = self.rawsmallvec.heap.len();
                 Some(DropDealloc {
                     pointer: NonNull::new_unchecked(pointer as *mut u8),
                     size_bytes: capacity * size_of::<Item>(),
@@ -1455,259 +1201,38 @@ impl<#[cfg_attr(feature = "nightly", may_dangle)] Item, const INLINE: usize, Hea
     }
 }
 
-/// This function is used in the [`smallvec`] macro.
-/// It is recommended to use the macro instead of using this function.
-#[doc(hidden)]
-#[track_caller]
-#[inline]
-pub fn from_elem<Item: Clone, const INLINE: usize>(
-    elem: Item,
-    n: usize
-) -> SmallVec<Item, INLINE, Global> {
-    if n > SmallVec::<Item, INLINE>::inline_size() {
-        // Standard Rust vectors are already specialized.
-        vec![elem; n].into()
-    } else {
-        unsafe { SmallVec::<Item, INLINE>::from_elem_fallback(elem, n) }
-    }
-}
-
-/// Fallback functions for various specialized methods. These are kept in
-/// a separate implementation block for easy access whenever specialization is
-/// disabled.
-impl<Item, const INLINE: usize> SmallVec<Item, INLINE, Global> {
-    /// Creates a `Smallvec` value where `elem` is repeated `n` times.
-    /// This will use the inline storage, not the heap.
-    ///
-    /// # Safety
-    ///
-    /// The caller must ensure that `n <= Self::inline_size()`.
-    unsafe fn from_elem_fallback(elem: Item, n: usize) -> Self
-    where Item: Clone {
-        let mut result = Self::new();
-
-        if n > 0 {
-            let pointer = result.raw.as_mut_ptr_inline();
-            let mut guard = DropGuard {
-                pointer,
-                length: 0
-            };
-
-            // SAFETY: The caller ensures that the first `n`
-            // is smaller than the inline size.
-            unsafe {
-                for i in 0..(n - 1) {
-                    pointer.add(i).write(elem.clone());
-                    guard.length += 1;
-                }
-                _ = ManuallyDrop::new(guard);
-                pointer.add(n - 1).write(elem);
-            }
-        }
-
-        // SAFETY: The first `n` elements of the vector
-        // have been initialized in the loop above.
-        unsafe {
-            result.set_len(n);
-        }
-
-        result
-    }
-
-    fn from_iter_fallback<I>(iter: I) -> Self
-    where I: Iterator<Item = Item> {
-        let (size, _) = iter.size_hint();
-        let mut v = Self::with_capacity(size);
-        v.extend_fallback(iter);
-        v
-    }
-
-    /// Creates a `SmallVec` value based on the contents of `slice`.
-    /// This will use the inline storage, not the heap.
-    ///
-    /// # Safety
-    ///
-    /// The caller must ensure that `slice.len() <= Self::inline_size()`.
-    unsafe fn from_slice_fallback(slice: &[Item]) -> Self
-    where Item: Clone {
-        let mut v = Self::new();
-
-        let source = slice.as_ptr();
-        let length = slice.len();
-        let destination = v.as_mut_ptr();
-
-        // SAFETY: The caller ensures that the slice length is smaller
-        // than or equal to the inline length.
-        unsafe {
-            let mut guard = DropGuard {
-                pointer: destination,
-                length: 0
-            };
-            for i in 0..length {
-                let val = (*source.add(i)).clone();
-                destination.add(i).write(val);
-                guard.length += 1;
-            }
-            _ = ManuallyDrop::new(guard);
-        }
-
-        // SAFETY: The elements were initialized in the loop above.
-        unsafe {
-            v.set_len(length);
-        }
-
-        v
-    }
-}
-
-impl<Item, const INLINE: usize, Heap: Allocator> SmallVec<Item, INLINE, Heap> {
-    fn extend_fallback<I>(&mut self, iter: I)
-    where I: IntoIterator<Item = Item> {
-        let mut iterator = iter.into_iter();
-        while let Some(element) = iterator.next() {
-            let length = self.len();
-            if length == self.capacity() {
-                let (lower, _) = iterator.size_hint();
-                self.reserve(lower.saturating_add(1));
-            }
-            unsafe {
-                self.as_mut_ptr().add(length).write(element);
-                // Since next() executes user code which can panic we have to
-                // bump the length after each step.
-                // NB can't overflow since we would have had to alloc the
-                // address space
-                self.length.add(1);
-            }
-        }
-    }
-
-    /// Main worker for [`extend_from_within`].
-    ///
-    /// # Safety
-    ///
-    /// * The length of the vector is larger than or equal to `source.len()`.
-    /// * The spare capacity of the vector is larger than or equal to
-    ///   `source.len()`.
-    ///
-    /// [`extend_from_within`]: SmallVec::extend_from_within
-    unsafe fn extend_from_within_fallback(&mut self, source: Range<usize>)
-    where Item: Clone {
-        let old_len = self.len();
-
-        let start = source.start;
-        let length = source.len();
-
-        // SAFETY: The caller ensures that the vector has spare capacity
-        // for at least `source.len()` elements. This implies that the loop
-        // operates on valid memory.
-        unsafe {
-            let pointer = self.as_mut_ptr();
-            let destination = pointer.add(old_len);
-            let source = pointer.add(start);
-
-            let mut guard = DropGuard {
-                pointer: destination,
-                length: 0
-            };
-            for i in 0..length {
-                let val = (*source.add(i)).clone();
-                destination.add(i).write(val);
-                guard.length += 1;
-            }
-            _ = ManuallyDrop::new(guard);
-        }
-
-        // SAFETY: The elements were initialized in the loop above.
-        unsafe {
-            self.length.add(length);
-        }
-    }
-
-    fn clone_from_fallback(&mut self, source: &[Item])
-    where Item: Clone {
-        // Inspired from `impl Clone for Vec`.
-
-        // Drop anything that will not be overwritten.
-        self.truncate(source.len());
-
-        // SAFETY: self.length <= other.length due to the truncate above, so the
-        // slices here are always in-bounds.
-        let (init, tail) = unsafe { source.split_at_unchecked(self.len()) };
-
-        // Reuse the contained values' allocations/resources.
-        self.clone_from_slice(init);
-        self.extend(tail.iter().cloned());
-    }
-}
-
 impl<Item: Clone, const INLINE: usize, Heap: Allocator + Clone> Clone
     for SmallVec<Item, INLINE, Heap>
 {
     #[inline]
     fn clone(&self) -> SmallVec<Item, INLINE, Heap> {
-        let mut vec = SmallVec {
-            length: LocatedLength::new(0, false),
-            raw: RawSmallVec::new(),
-            allocator: self.allocator.clone()
-        };
-
-        vec.extend(self);
-
-        vec
+        let mut smallvec = SmallVec::with_capacity_in(self.capacity(), self.allocator.clone());
+        smallvec.extend(self);
+        smallvec
     }
 
-    #[inline(always)]
-    fn clone_from(&mut self, source: &Self) { self.clone_from_fallback(source); }
-}
-
-impl<Item, const INLINE: usize, Heap: Allocator> Extend<Item> for SmallVec<Item, INLINE, Heap> {
-    #[inline(always)]
-    fn extend<I: IntoIterator<Item = Item>>(&mut self, iter: I) { self.extend_fallback(iter); }
-}
-
-impl<'valid, Item: Clone + 'valid, const INLINE: usize, Heap: Allocator> Extend<&'valid Item>
-    for SmallVec<Item, INLINE, Heap>
-{
-    #[inline(always)]
-    fn extend<I: IntoIterator<Item = &'valid Item>>(&mut self, iter: I) {
-        self.extend_fallback(iter.into_iter().cloned());
+    #[inline]
+    fn clone_from(&mut self, source: &Self) {
+        self.truncate(source.len());
+        let (initialized, tail) = unsafe { source.split_at_unchecked(self.len()) };
+        self.clone_from_slice(initialized);
+        self.extend(tail.iter().cloned());
     }
 }
 
-impl<Item, const INLINE: usize> FromIterator<Item> for SmallVec<Item, INLINE, Global> {
+#[cfg_attr(feature = "nightly", prepend(const))]
+impl<Item, const INLINE: usize> Default for SmallVec<Item, INLINE, Global> {
     #[inline(always)]
-    fn from_iter<I: IntoIterator<Item = Item>>(iter: I) -> Self {
-        Self::from_iter_fallback(iter.into_iter())
-    }
-}
-
-impl<'valid, Item, const INLINE: usize, Heap: Allocator> IntoIterator
-    for &'valid SmallVec<Item, INLINE, Heap>
-{
-    type IntoIter = Iter<'valid, Item>;
-    type Item = &'valid Item;
-
-    #[inline(always)]
-    fn into_iter(self) -> Self::IntoIter { self.iter() }
-}
-
-impl<'valid, Item, const INLINE: usize, Heap: Allocator> IntoIterator
-    for &'valid mut SmallVec<Item, INLINE, Heap>
-{
-    type IntoIter = IterMut<'valid, Item>;
-    type Item = &'valid mut Item;
-
-    #[inline(always)]
-    fn into_iter(self) -> Self::IntoIter { self.iter_mut() }
+    fn default() -> Self { Self::new() }
 }
 
 impl<Item: Hash, const INLINE: usize, Heap: Allocator> Hash for SmallVec<Item, INLINE, Heap> {
-    fn hash<H: Hasher>(&self, state: &mut H) { self.as_ref().hash(state) }
+    fn hash<State: Hasher>(&self, state: &mut State) { self.as_ref().hash(state) }
 }
 
 impl<Item: Debug, const INLINE: usize, Heap: Allocator> Debug for SmallVec<Item, INLINE, Heap> {
-    fn fmt(&self, f: &mut Formatter<'_>) -> Formatted {
-        f.debug_list().entries(self.iter()).finish()
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> Formatted {
+        formatter.debug_list().entries(self.iter()).finish()
     }
 }
 
@@ -1715,61 +1240,68 @@ impl<Item: Debug, const INLINE: usize, Heap: Allocator> Debug for SmallVec<Item,
 impl<Item: Zeroize, const INLINE: usize, Heap: Allocator> Zeroize for SmallVec<Item, INLINE, Heap> {
     #[inline]
     fn zeroize(&mut self) {
-        // Wipe the spare capacity before `clear` resets the length to zero,
-        // otherwise it would cover the whole allocation and wipe the elements
-        // a second time.
-        self.spare_capacity_mut().zeroize();
-
-        // Zeroize the elements in place so nested allocations, such as a
-        // `String`'valid heap buffer, are wiped before they are dropped.
-        self.iter_mut().zeroize();
-
         self.clear();
+        // SAFETY: pointer is valid
+        unsafe {
+            self.as_mut_ptr()
+                .cast::<MaybeUninit<Item>>()
+                .cast_slice(self.capacity())
+                .as_mut_unchecked()
+                .zeroize()
+        };
+        if self.spilled() {
+            // SAFETY: see above
+            unsafe {
+                self.rawsmallvec
+                    .as_mut_ptr_inline()
+                    .cast::<MaybeUninit<Item>>()
+                    .cast::<[MaybeUninit<Item>; INLINE]>()
+                    .as_mut_unchecked()
+                    .zeroize()
+            };
+        }
     }
 }
 
 #[cfg(feature = "arbitrary")]
-impl<'valid, Item, const INLINE: usize> Arbitrary<'valid> for SmallVec<Item, INLINE, Global>
-where Item: Arbitrary<'valid>
+impl<'valid, Item: Arbitrary<'valid>, const INLINE: usize> Arbitrary<'valid>
+    for SmallVec<Item, INLINE, Global>
 {
-    fn arbitrary(u: &mut Unstructured<'valid>) -> Random<Self> { u.arbitrary_iter()?.collect() }
-
-    fn arbitrary_take_rest(u: Unstructured<'valid>) -> Random<Self> {
-        u.arbitrary_take_rest_iter()?.collect()
+    #[inline(always)]
+    fn arbitrary(unstructured: &mut Unstructured<'valid>) -> Random<Self> {
+        unstructured.arbitrary_iter()?.collect()
     }
 
-    fn size_hint(depth: usize) -> (usize, Option<usize>) {
-        and(<usize as Arbitrary>::size_hint(depth), (0, None))
+    #[inline(always)]
+    fn arbitrary_take_rest(unstructured: Unstructured<'valid>) -> Random<Self> {
+        unstructured.arbitrary_take_rest_iter()?.collect()
     }
+
+    #[inline(always)]
+    fn size_hint(depth: usize) -> (usize, Option<usize>) { and(usize::size_hint(depth), (0, None)) }
 }
 
 #[cfg(feature = "proptest")]
-impl<Item, const INLINE: usize> Proptest for SmallVec<Item, INLINE, Global>
-where Item: Proptest + Debug
-{
+impl<Item: Proptest, const INLINE: usize> Proptest for SmallVec<Item, INLINE, Global> {
     type Parameters = SizeRange;
-    type Strategy = StrategyMap<VecStrategy<Item::Strategy>, fn(std::vec::Vec<Item>) -> Self>;
+    type Strategy = StrategyMap<VecStrategy<Item::Strategy>, fn(Vec<Item>) -> Self>;
 
-    #[inline]
-    fn arbitrary_with(args: Self::Parameters) -> Self::Strategy {
-        create_vec(Item::arbitrary(), args)
-            .prop_map(|v: std::vec::Vec<Item>| SmallVec::from_iter(v.into_iter()))
+    #[inline(always)]
+    fn arbitrary_with(arguments: Self::Parameters) -> Self::Strategy {
+        create_vec(Item::arbitrary(), arguments).prop_map(SmallVec::from)
     }
 }
 
 #[cfg(feature = "std")]
 impl<const INLINE: usize, Heap: Allocator> Write for SmallVec<u8, INLINE, Heap> {
     #[inline]
-    fn write(&mut self, buf: &[u8]) -> IoResult<usize> {
-        self.extend(buf);
-        Ok(buf.len())
+    fn write(&mut self, buffer: &[u8]) -> IoResult<usize> {
+        self.extend(buffer);
+        Ok(buffer.len())
     }
 
-    #[inline]
-    fn write_all(&mut self, buf: &[u8]) -> IoResult<()> {
-        self.extend(buf);
-        Ok(())
-    }
+    #[inline(always)]
+    fn write_all(&mut self, buffer: &[u8]) -> IoResult<()> { Ok(self.extend(buffer)) }
 
     #[inline(always)]
     fn flush(&mut self) -> IoResult<()> { Ok(()) }
@@ -1778,76 +1310,61 @@ impl<const INLINE: usize, Heap: Allocator> Write for SmallVec<u8, INLINE, Heap> 
 #[cfg(feature = "bytes")]
 unsafe impl<const INLINE: usize, Heap: Allocator> BufMut for SmallVec<u8, INLINE, Heap> {
     #[inline(always)]
-    fn remaining_mut(&self) -> usize {
-        // A vector can never have more than isize::MAX bytes
-        isize::MAX as usize - self.len()
-    }
+    fn remaining_mut(&self) -> usize { isize::MAX as usize - self.len() }
 
     #[inline]
-    unsafe fn advance_mut(&mut self, cnt: usize) {
-        let length = self.len();
-        let remaining = self.capacity() - length;
-
-        if remaining < cnt {
-            panic!("advance out of bounds: the length is {remaining} but advancing by {cnt}");
+    unsafe fn advance_mut(&mut self, count: usize) {
+        let remaining = self.capacity() - self.len() >= count;
+        assert!(
+            remaining,
+            "advance out of bounds: the length is {remaining} but advancing by {count}"
+        );
+        // SAFETY: addition will not overflow since the sum is at most the
+        // capacity
+        unsafe {
+            self.length.increase(count);
         }
-
-        // Addition will not overflow since the sum is at most the capacity.
-        unsafe { self.length.add(cnt) };
     }
 
     #[inline]
     fn chunk_mut(&mut self) -> &mut UninitSlice {
-        if self.capacity() == self.len() {
-            self.reserve(64); // Grow the smallvec
-        }
-
         let (length, spilled) = self.length.parts();
-        // SAFETY: the tag tells which member is active
-        let capacity = unsafe { self.raw.capacity(spilled) };
-        let pointer = unsafe { self.raw.as_mut_ptr(spilled) };
-        // SAFETY: Since `pointer` is valid for `capacity` bytes,
-        // `pointer.add(length)` must be valid for `capacity - length` bytes.
-        // The subtraction will not underflow since `length <= capacity`.
-        unsafe { UninitSlice::from_raw_parts_mut(pointer.add(length), capacity - length) }
+        // SAFETY: tag tells which member is active
+        let capacity = unsafe { self.rawsmallvec.capacity(spilled) };
+        // SAFETY: see above
+        let pointer = unsafe { self.rawsmallvec.as_mut_ptr(spilled) };
+        // SAFETY: pointer is valid and capacity is guaranteed to be more than
+        // length
+        unsafe { UninitSlice::from_raw_parts_mut(pointer, capacity - length) }
     }
 
-    // Specialize these methods so they can skip checking `remaining_mut`
-    // and `advance_mut`.
     #[inline]
-    fn put<Item: Buf>(&mut self, mut source: Item)
-    where Self: Sized {
-        // In case the source isn't contiguous, reserve upfront.
+    fn put<Item: Buf>(&mut self, mut source: Item) {
         self.reserve(source.remaining());
-
         while source.has_remaining() {
-            let s = source.chunk();
-            let l = s.len();
-            self.extend(s);
-            source.advance(l);
+            let chunk = source.chunk();
+            self.extend(chunk);
+            source.advance(chunk.len());
         }
     }
 
     #[inline(always)]
     fn put_slice(&mut self, source: &[u8]) { self.extend(source); }
 
-    #[inline]
-    fn put_bytes(&mut self, val: u8, cnt: usize) {
-        // If the addition overflows, then the `resize` will fail.
-        let new_len = self.len().saturating_add(cnt);
-        self.resize(new_len, val);
+    #[inline(always)]
+    fn put_bytes(&mut self, value: u8, count: usize) {
+        self.resize(self.len().saturating_add(count), value);
     }
 }
 
 #[cfg(feature = "defmt")]
 impl<Item: Format, const INLINE: usize, Heap: Allocator> Format for SmallVec<Item, INLINE, Heap> {
-    fn format(&self, fmt: DeFormatter<'_>) {
-        dewrite!(fmt, "{=[?]}", self.as_ref());
+    fn format(&self, formatter: DeFormatter<'_>) {
+        dewrite!(formatter, "{=[?]}", self.as_ref());
     }
 }
 
 #[cfg(feature = "encase")]
-// The encase macro requires the element type parameter to be named `T`.
 impl_rts_array!(
     SmallVec<T, INLINE, Heap>;
     (T, const INLINE: usize, Heap: Allocator);
@@ -1858,14 +1375,18 @@ impl_rts_array!(
 impl<Item: JsonSchema, const INLINE: usize, Heap: Allocator> JsonSchema
     for SmallVec<Item, INLINE, Heap>
 {
-    fn inline_schema() -> bool { <alloc::vec::Vec<Item> as JsonSchema>::inline_schema() }
+    #[inline(always)]
+    fn inline_schema() -> bool { Vec::<Item>::inline_schema() }
 
-    fn schema_name() -> Cow<'static, str> { <alloc::vec::Vec<Item> as JsonSchema>::schema_name() }
+    #[inline(always)]
+    fn schema_name() -> Cow<'static, str> { Vec::<Item>::schema_name() }
 
-    fn schema_id() -> Cow<'static, str> { <alloc::vec::Vec<Item> as JsonSchema>::schema_id() }
+    #[inline(always)]
+    fn schema_id() -> Cow<'static, str> { Vec::<Item>::schema_id() }
 
+    #[inline(always)]
     fn json_schema(generator: &mut SchemaGenerator) -> Schema {
-        <alloc::vec::Vec<Item> as JsonSchema>::json_schema(generator)
+        Vec::<Item>::json_schema(generator)
     }
 }
 

@@ -15,7 +15,7 @@ unsafe impl<Item, const INLINE: usize> TryFromBytes for SmallVec<Item, INLINE, G
     fn only_derive_is_allowed_to_implement_this_trait() {}
 
     #[inline(always)]
-    fn is_safe<Align: Alignment>(_candidate: Maybe<'_, Self, Align>) -> bool { false }
+    fn is_safe<Align: Alignment>(_: Maybe<'_, Self, Align>) -> bool { false }
 }
 
 unsafe impl<Item, const INLINE: usize> FromZeros for SmallVec<Item, INLINE, Global> {

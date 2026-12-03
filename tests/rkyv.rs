@@ -1,4 +1,5 @@
 #![cfg(not(miri))]
+#![allow(missing_docs)]
 
 use {
     rkyv::{

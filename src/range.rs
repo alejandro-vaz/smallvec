@@ -17,12 +17,14 @@ pub fn range(bounds: impl RangeBounds<usize>, length: usize) -> Range<usize> {
         Bound::Excluded(&end) => end,
         Bound::Unbounded => length
     };
-    if start > end {
-        panic!("slice index starts at {start} but ends at {end}")
-    }
-    if end > length {
-        panic!("range end index {end} out of range for slice of length {length}")
-    }
+    assert!(
+        start <= end,
+        "slice index starts at {start} but ends at {end}"
+    );
+    assert!(
+        end <= length,
+        "range end index {end} out of range for slice of length {length}"
+    );
     Range {
         start,
         end

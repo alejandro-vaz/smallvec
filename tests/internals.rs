@@ -1,3 +1,5 @@
+#![allow(missing_docs)]
+
 use {
     smallvec::SmallVec,
     std::{
@@ -12,7 +14,7 @@ fn into_from_parts_spilled() {
     assert!(v.spilled());
 
     let (length, raw) = v.into();
-    assert!(length.is_spilled());
+    assert!(length.spilled());
     assert_eq!(length.len(), 3);
 
     // SAFETY: `length` says spilled, so `heap` is the active member.
@@ -31,7 +33,7 @@ fn into_from_parts_inline() {
     assert!(!v.spilled());
 
     let (length, raw) = v.into();
-    assert!(!length.is_spilled());
+    assert!(!length.spilled());
     assert_eq!(length.len(), 3);
 
     // SAFETY: parts come straight from `into_parts`.
@@ -73,7 +75,7 @@ fn into_from_parts_empty() {
 
     let (length, raw) = v.into();
     assert_eq!(length.len(), 0);
-    assert!(!length.is_spilled());
+    assert!(!length.spilled());
 
     // SAFETY: parts come straight from `into_parts`.
     let rebuilt = unsafe { SmallVec::<i32, 2>::parts(length, raw) };
@@ -85,7 +87,7 @@ fn into_from_parts_zst() {
     let v: SmallVec<(), 2> = SmallVec::from([(), (), ()]);
 
     let (length, raw) = v.into();
-    assert!(!length.is_spilled());
+    assert!(!length.spilled());
     assert_eq!(length.len(), 3);
 
     // SAFETY: parts come straight from `into_parts`.
@@ -105,7 +107,7 @@ fn round_trip_with_allocator() {
 
         let (length, raw, allocator) = v.into();
         assert_eq!(length.len(), len);
-        assert_eq!(length.is_spilled(), len > 2);
+        assert_eq!(length.spilled(), len > 2);
 
         // SAFETY: parts come straight from `into_parts_with_allocator`.
         let rebuilt = unsafe { SmallVec::<String, 2, Global>::parts_in(length, raw, allocator) };

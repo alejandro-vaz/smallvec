@@ -119,6 +119,6 @@ impl<'valid, Iterable: Iterator<Item: DeFormat> + 'valid, const INLINE: usize, H
     DeFormat for Splice<'valid, Iterable, INLINE, Heap>
 {
     fn format(&self, fmt: DeFormatter<'_>) {
-        dewrite!(fmt, "Splice({})", self.drain);
+        dewrite!(fmt, "Splice({=[?]})", self.drain.as_ref());
     }
 }

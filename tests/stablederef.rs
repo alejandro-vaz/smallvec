@@ -1,3 +1,5 @@
+#![allow(missing_docs)]
+
 use {
     smallvec::SmallVec,
     stable_deref_trait::StableDeref,

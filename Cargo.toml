@@ -1,6 +1,6 @@
 [package]
 name = "smallvec"
-version = "2.0.0-rc.1"
+version = "2.0.0-rc.2"
 edition = "2024"
 rust-version = "1.100"
 authors = ["The Servo Project Developers"]
@@ -13,7 +13,6 @@ categories = ["data-structures"]
 exclude = [
   ".gitignore",
   "tests/",
-  "fuzz/",
   "benches/",
   ".github/",
   "rustfmt.toml",
@@ -107,12 +106,12 @@ name = "heapless"
 required-features = ["heapless"]
 
 [[test]]
-name = "maydangle"
-required-features = ["may-dangle"]
+name = "internals"
+required-features = ["internals"]
 
 [[test]]
-name = "parts"
-required-features = ["internals"]
+name = "maydangle"
+required-features = ["may-dangle"]
 
 [[test]]
 name = "rayon"
@@ -156,10 +155,10 @@ path = "benches/callgrind.rs"
 harness = false
 
 [lints.rust]
-unused = { level = "deny", priority = -1 }
+unused = "deny"
 deprecated = "deny"
 unreachable_code = "deny"
-nonstandard_style = { level = "deny", priority = -1 }
+nonstandard_style = "deny"
 warnings = "deny"
 missing_debug_implementations = "deny"
 dropping_copy_types = "deny"
@@ -182,7 +181,7 @@ single_use_lifetimes = "deny"
 trivial_casts = "deny"
 unknown_lints = "deny"
 arithmetic_overflow = "deny"
-missing_docs = "allow"
+missing_docs = "deny"
 type_alias_bounds = "deny"
 
 [lints.clippy]

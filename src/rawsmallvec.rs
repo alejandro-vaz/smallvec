@@ -50,9 +50,10 @@ impl<Item, const INLINE: usize> RawSmallVec<Item, INLINE> {
     }
 
     #[inline(always)]
+    #[doc = include_str!("../docs/RawSmallVec/as_ptr_inline.md")]
     pub const fn as_ptr_inline(&self) -> *const Item {
         if INLINE == 0 {
-            NonNull::dangling().as_ptr()
+            const { NonNull::dangling().as_ptr() }
         } else {
             // SAFETY: it is safe because we aren't reading the value, just
             // getting a reference to it. reading it would be UB potentially,
@@ -63,9 +64,10 @@ impl<Item, const INLINE: usize> RawSmallVec<Item, INLINE> {
     }
 
     #[inline(always)]
+    #[doc = include_str!("../docs/RawSmallVec/as_mut_ptr_inline.md")]
     pub const fn as_mut_ptr_inline(&mut self) -> *mut Item {
         if INLINE == 0 {
-            NonNull::dangling().as_ptr()
+            const { NonNull::dangling().as_ptr() }
         } else {
             // SAFETY: see above
             #[allow(unused_unsafe, reason = "Unsafe in MSRV")]
@@ -74,6 +76,7 @@ impl<Item, const INLINE: usize> RawSmallVec<Item, INLINE> {
     }
 
     #[inline(always)]
+    #[doc = include_str!("../docs/RawSmallVec/as_ptr.md")]
     pub const unsafe fn as_ptr(&self, spilled: bool) -> *const Item {
         if spilled {
             unsafe { self.heap.as_ptr().cast_const().cast() }
@@ -83,6 +86,7 @@ impl<Item, const INLINE: usize> RawSmallVec<Item, INLINE> {
     }
 
     #[inline(always)]
+    #[doc = include_str!("../docs/RawSmallVec/as_mut_ptr.md")]
     pub const unsafe fn as_mut_ptr(&mut self, spilled: bool) -> *mut Item {
         if spilled {
             unsafe { self.heap.as_ptr().cast() }
@@ -103,13 +107,8 @@ impl<Item, const INLINE: usize> RawSmallVec<Item, INLINE> {
         }
     }
 
-    /// # Safety
-    ///
-    /// `new_capacity` must be non zero, and greater or equal to the length.
-    /// Item must not be a ZST.
-    ///
-    /// the allocator must be the same one the data was allocated with
     #[inline]
+    #[doc = include_str!("../docs/RawSmallVec/try_grow_raw.md")]
     pub unsafe fn try_grow_raw<Heap: Allocator>(
         &mut self,
         length: LocatedLength<Item>,
