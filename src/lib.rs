@@ -268,16 +268,16 @@ impl<Item, const INLINE: usize> SmallVec<Item, INLINE, Global> {
 #[allow(missing_docs)]
 impl<Item, const INLINE: usize, Heap: Allocator> SmallVec<Item, INLINE, Heap> {
     /// # Safety
-    /// 
+    ///
     /// nothing here yet
     #[inline(always)]
     pub const unsafe fn set_len(&mut self, length: usize) {
         self.length = LocatedLength::new(length, self.length.spilled());
     }
 
-    #[inline(always)]    
+    #[inline(always)]
     /// # Safety
-    /// 
+    ///
     /// nothing here yet
     pub const unsafe fn relocate(&mut self, spilled: bool) {
         self.length = LocatedLength::new(self.length.len(), spilled);
