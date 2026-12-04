@@ -22,7 +22,7 @@ fn into_from_parts_spilled() {
     assert!(pointer.len() > 1);
 
     // SAFETY: parts come straight from `into_parts`.
-    let rebuilt = unsafe { SmallVec::<i32, 1>::parts(length, raw, Global) };
+    let rebuilt = unsafe { SmallVec::<i32, 1>::parts(length, raw) };
     assert_eq!(rebuilt, [-1, 0, 1]);
     assert_eq!(rebuilt.as_ptr(), pointer.as_ptr() as *const i32);
 }
@@ -37,7 +37,7 @@ fn into_from_parts_inline() {
     assert_eq!(length.len(), 3);
 
     // SAFETY: parts come straight from `into_parts`.
-    let rebuilt = unsafe { SmallVec::<i32, 4>::parts(length, raw, Global) };
+    let rebuilt = unsafe { SmallVec::<i32, 4>::parts(length, raw) };
     assert_eq!(rebuilt, [1, 2, 3]);
 }
 
@@ -60,7 +60,7 @@ fn parts_do_not_drop_or_double_drop() {
         assert_eq!(Rc::strong_count(&rc), 1 + count);
 
         // SAFETY: parts come straight from `into_parts`.
-        let rebuilt = unsafe { SmallVec::<Rc<()>, 2>::parts(length, raw, Global) };
+        let rebuilt = unsafe { SmallVec::<Rc<()>, 2>::parts(length, raw) };
         assert_eq!(Rc::strong_count(&rc), 1 + count);
 
         drop(rebuilt);
@@ -78,7 +78,7 @@ fn into_from_parts_empty() {
     assert!(!length.spilled());
 
     // SAFETY: parts come straight from `into_parts`.
-    let rebuilt = unsafe { SmallVec::<i32, 2>::parts(length, raw, Global) };
+    let rebuilt = unsafe { SmallVec::<i32, 2>::parts(length, raw) };
     assert!(rebuilt.is_empty());
 }
 
@@ -91,7 +91,7 @@ fn into_from_parts_zst() {
     assert_eq!(length.len(), 3);
 
     // SAFETY: parts come straight from `into_parts`.
-    let rebuilt = unsafe { SmallVec::<(), 2>::parts(length, raw, Global) };
+    let rebuilt = unsafe { SmallVec::<(), 2>::parts(length, raw) };
     assert_eq!(rebuilt.len(), 3);
 }
 
@@ -110,7 +110,7 @@ fn round_trip_with_allocator() {
         assert_eq!(length.spilled(), len > 2);
 
         // SAFETY: parts come straight from `into_parts_with_allocator`.
-        let rebuilt = unsafe { SmallVec::<String, 2, Global>::parts(length, raw, allocator) };
+        let rebuilt = unsafe { SmallVec::<String, 2, Global>::parts_in(length, raw, allocator) };
         assert_eq!(rebuilt.len(), len);
         assert_eq!(rebuilt[0], "0");
     }

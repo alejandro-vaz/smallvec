@@ -174,6 +174,13 @@ impl<Item, const INLINE: usize> SmallVec<Item, INLINE, Global> {
     }
 
     #[inline(always)]
+    #[cfg(feature = "internals")]
+    pub unsafe fn parts(length: LocatedLength<Item>, rawsmallvec: RawSmallVec<Item, INLINE>) -> Self {
+        // SAFETY: all preconditions must be checked by the caller
+        unsafe { SmallVec::parts_in(length, rawsmallvec, Global) }
+    }
+
+    #[inline(always)]
     #[track_caller]
     pub fn with_capacity(capacity: usize) -> Self { Self::with_capacity_in(capacity, Global) }
 
@@ -1083,8 +1090,8 @@ impl<Item, const INLINE: usize, Heap: Allocator> SmallVec<Item, INLINE, Heap> {
     }
 
     #[inline(always)]
-    #[cfg_attr(feature = "internals", prepend(pub))]
-    unsafe fn parts(length: LocatedLength<Item>, rawsmallvec: RawSmallVec<Item, INLINE>, allocator: Heap) -> Self {
+    #[cfg(feature = "internals")]
+    pub unsafe fn parts_in(length: LocatedLength<Item>, rawsmallvec: RawSmallVec<Item, INLINE>, allocator: Heap) -> Self {
         SmallVec {
             length,
             rawsmallvec,
