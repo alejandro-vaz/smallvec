@@ -58,8 +58,7 @@ impl<Item, const INLINE: usize> RawSmallVec<Item, INLINE> {
             // SAFETY: it is safe because we aren't reading the value, just
             // getting a reference to it. reading it would be UB potentially,
             // but for that downstream unsafe is required
-            #[allow(unused_unsafe, reason = "Unsafe in MSRV")]
-            (unsafe { &raw const self.inline }).cast()
+            (&raw const self.inline).cast()
         }
     }
 
@@ -70,8 +69,7 @@ impl<Item, const INLINE: usize> RawSmallVec<Item, INLINE> {
             const { NonNull::dangling().as_ptr() }
         } else {
             // SAFETY: see above
-            #[allow(unused_unsafe, reason = "Unsafe in MSRV")]
-            (unsafe { &raw mut self.inline }).cast()
+            (&raw mut self.inline).cast()
         }
     }
 

@@ -183,22 +183,6 @@ fn bench_smallvec_extend_ref_spilled() -> SmallVec<u64, INLINE_CAP> {
 }
 
 #[library_benchmark]
-fn bench_smallvec_insert_from_slice_inline() -> SmallVec<u64, INLINE_CAP> {
-    let mut v: SmallVec<u64, INLINE_CAP> = smallvec::from_elem(0, INLINE_CAP / 2);
-    let data = [42u64; INLINE_CAP / 2];
-    v.insert_from_slice_copy(black_box(INLINE_CAP / 4), black_box(&data));
-    v
-}
-
-#[library_benchmark]
-fn bench_smallvec_insert_from_slice_spilled() -> SmallVec<u64, INLINE_CAP> {
-    let mut v: SmallVec<u64, INLINE_CAP> = smallvec::from_elem(0, SPILLED_COUNT / 2);
-    let data = [42u64; SPILLED_COUNT / 2];
-    v.insert_from_slice_copy(black_box(SPILLED_COUNT / 4), black_box(&data));
-    v
-}
-
-#[library_benchmark]
 fn bench_vec_from_slice() -> Vec<u64> {
     let data = [42u64; SPILLED_COUNT];
     Vec::from(black_box(data.as_slice()))
@@ -228,11 +212,6 @@ fn bench_smallvec_from_array_spilled() -> SmallVec<u64, INLINE_CAP> {
 
 #[library_benchmark]
 fn bench_vec_from_array() -> Vec<u64> { Vec::from(black_box([1u64; SPILLED_COUNT])) }
-
-#[library_benchmark]
-fn bench_smallvec_from_elem_spilled() -> SmallVec<u64, INLINE_CAP> {
-    smallvec::from_elem(black_box(1u64), black_box(SPILLED_COUNT))
-}
 
 // =========================================================================
 // ITERATION & DRAIN
@@ -530,8 +509,6 @@ library_benchmark_group!(
         bench_smallvec_extend_from_slice_spilled,
         bench_smallvec_extend_ref_inline,
         bench_smallvec_extend_ref_spilled,
-        bench_smallvec_insert_from_slice_inline,
-        bench_smallvec_insert_from_slice_spilled,
         bench_vec_from_slice,
         bench_vec_extend_from_slice,
 );
@@ -542,7 +519,6 @@ library_benchmark_group!(
         bench_smallvec_from_array_inline,
         bench_smallvec_from_array_spilled,
         bench_vec_from_array,
-        bench_smallvec_from_elem_spilled,
 );
 
 library_benchmark_group!(
