@@ -158,24 +158,9 @@ use {
 
 #[doc = include_str!("../docs/SmallVec.md")]
 pub struct SmallVec<Item, const INLINE: usize, Heap: Allocator = Global> {
-    #[cfg(not(feature = "internals"))]
-    #[doc = include_str!("../docs/SmallVec/length.md")]
     length: LocatedLength<Item>,
-    #[cfg(not(feature = "internals"))]
-    #[doc = include_str!("../docs/SmallVec/rawsmallvec.md")]
     rawsmallvec: RawSmallVec<Item, INLINE>,
-    #[cfg(not(feature = "internals"))]
-    #[doc = include_str!("../docs/SmallVec/allocator.md")]
-    allocator: Heap,
-    #[cfg(feature = "internals")]
-    #[doc = include_str!("../docs/SmallVec/length.md")]
-    pub length: LocatedLength<Item>,
-    #[cfg(feature = "internals")]
-    #[doc = include_str!("../docs/SmallVec/rawsmallvec.md")]
-    pub rawsmallvec: RawSmallVec<Item, INLINE>,
-    #[cfg(feature = "internals")]
-    #[doc = include_str!("../docs/SmallVec/allocator.md")]
-    pub allocator: Heap
+    allocator: Heap
 }
 
 #[allow(missing_docs)]
@@ -1098,17 +1083,13 @@ impl<Item, const INLINE: usize, Heap: Allocator> SmallVec<Item, INLINE, Heap> {
     }
 
     #[inline(always)]
-    #[must_use = "dropping the parts leaks the elements and the heap buffer"]
     #[cfg_attr(feature = "internals", prepend(pub))]
-    fn parts(self) -> (LocatedLength<Item>, RawSmallVec<Item, INLINE>, Heap) {
-        let smallvec = ManuallyDrop::new(self);
-        // SAFETY: `this` is never dropped or used again, so each field is moved
-        // out exactly once and `Drop for SmallVec` never runs.
-        (
-            smallvec.length,
-            unsafe { (&raw const smallvec.rawsmallvec).read() },
-            unsafe { (&raw const smallvec.allocator).read() }
-        )
+    unsafe fn parts(length: LocatedLength<Item>, rawsmallvec: RawSmallVec<Item, INLINE>, allocator: Heap) -> Self {
+        SmallVec {
+            length,
+            rawsmallvec,
+            allocator
+        }
     }
 
     #[inline(always)]

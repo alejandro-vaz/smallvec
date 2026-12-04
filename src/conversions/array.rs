@@ -59,7 +59,7 @@ impl<Item, const INLINE: usize, Heap: Allocator> TryFrom<SmallVec<Item, INLINE, 
         if !smallvec.spilled() && smallvec.len() == INLINE {
             // SAFETY: inline is the active variant as the smallvec is not
             // spilled
-            let array = ManuallyDrop::into_inner(unsafe { smallvec.parts().1.inline });
+            let array = ManuallyDrop::into_inner(unsafe { Into::<(_, _, _)>::into(smallvec).1.inline });
             // SAFETY: all items are initialized
             Ok(array.map(|item| unsafe { item.assume_init() }))
         } else {

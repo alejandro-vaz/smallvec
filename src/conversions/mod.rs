@@ -4,6 +4,7 @@ pub mod arrayvec;
 pub mod collections;
 #[cfg(feature = "heapless")]
 pub mod heapless;
+pub mod internals;
 pub mod iterators;
 pub mod slice;
 #[cfg(feature = "tinyvec")]

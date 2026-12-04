@@ -42,7 +42,7 @@ impl<Item, const INLINE: usize, Heap: Allocator> TryFrom<SmallVec<Item, INLINE, 
         smallvec: SmallVec<Item, INLINE, Heap>
     ) -> Result<ArrayVec<Item, INLINE>, SmallVec<Item, INLINE, Heap>> {
         if !smallvec.spilled() {
-            let (length, rawsmallvec, _) = smallvec.parts();
+            let (length, rawsmallvec, _) = smallvec.into();
             // SAFETY: inline is the active variant since smallvec is spilled
             let array = ManuallyDrop::into_inner(unsafe { rawsmallvec.inline });
             let mut arrayvec = ArrayVec::from(array);

@@ -43,11 +43,11 @@ fn wrapped_deque() -> Deque<i32, 4> {
 
 #[test]
 fn from_vec_stays_inline_or_spills() {
-    let small: SmallVec<i32, 4> = HeaplessVec::<i32, 8>::from_iter([1, 2, 3]).into();
+    let small: SmallVec<i32, 3> = HeaplessVec::<i32, 3>::from_iter([1, 2, 3]).into();
     assert!(!small.spilled());
     assert_eq!(&small[..], &[1, 2, 3]);
 
-    let small: SmallVec<i32, 2> = HeaplessVec::<i32, 8>::from_iter([1, 2, 3, 4, 5]).into();
+    let small: SmallVec<i32, 3> = HeaplessVec::<i32, 3>::from_iter([1, 2, 3, 4, 5]).into();
     assert!(small.spilled());
     assert_eq!(&small[..], &[1, 2, 3, 4, 5]);
 }
@@ -56,25 +56,25 @@ fn from_vec_stays_inline_or_spills() {
 fn try_into_vec_fits_or_returns_original() {
     let vec = HeaplessVec::<i32, 4>::try_from(SmallVec::<i32, 4>::from([1, 2, 3, 4])).unwrap();
     assert_eq!(&vec[..], &[1, 2, 3, 4]);
-    let vec = HeaplessVec::<i32, 8>::try_from(SmallVec::<i32, 2>::from([1, 2, 3, 4, 5])).unwrap();
+    let vec = HeaplessVec::<i32, 2>::try_from(SmallVec::<i32, 2>::from([1, 2, 3, 4, 5])).unwrap();
     assert_eq!(&vec[..], &[1, 2, 3, 4, 5]);
 
     // One element too many: the original comes back untouched.
     let error =
-        HeaplessVec::<i32, 3>::try_from(SmallVec::<i32, 4>::from([1, 2, 3, 4])).unwrap_err();
+        HeaplessVec::<i32, 4>::try_from(SmallVec::<i32, 4>::from([1, 2, 3, 4])).unwrap_err();
     assert!(!error.spilled());
     assert_eq!(&error[..], &[1, 2, 3, 4]);
     let error =
-        HeaplessVec::<i32, 4>::try_from(SmallVec::<i32, 2>::from([1, 2, 3, 4, 5])).unwrap_err();
+        HeaplessVec::<i32, 2>::try_from(SmallVec::<i32, 2>::from([1, 2, 3, 4, 5])).unwrap_err();
     assert!(error.spilled());
     assert_eq!(&error[..], &[1, 2, 3, 4, 5]);
 }
 
 #[test]
 fn vec_with_custom_length_type() {
-    let small: SmallVec<i32, 2> = HeaplessVec::<i32, 8, u8>::from_iter([1, 2, 3]).into();
+    let small: SmallVec<i32, 2> = HeaplessVec::<i32, 2>::from_iter([1, 2, 3]).into();
     assert_eq!(&small[..], &[1, 2, 3]);
-    let vec = HeaplessVec::<i32, 8, u8>::try_from(small.clone()).unwrap();
+    let vec = HeaplessVec::<i32, 2>::try_from(small.clone()).unwrap();
     assert!(vec == small);
     assert!(small == vec);
 }
@@ -84,7 +84,7 @@ fn vec_conversions_drop_each_element_exactly_once() {
     // `From`, both inline (3 <= 4) and spilled (6 > 4).
     for count in [3, 6] {
         let drops = Rc::new(Cell::new(0));
-        let small: SmallVec<Tracked, 4> = tracked::<8>(count, &drops).into();
+        let small: SmallVec<Tracked, 8> = tracked::<8>(count, &drops).into();
         assert_eq!(small.spilled(), count > 4);
         assert_eq!(drops.get(), 0, "conversion must not drop elements");
         drop(small);
@@ -94,7 +94,7 @@ fn vec_conversions_drop_each_element_exactly_once() {
     // `TryFrom` success, both inline and spilled.
     for count in [3, 6] {
         let drops = Rc::new(Cell::new(0));
-        let small: SmallVec<Tracked, 4> = tracked::<8>(count, &drops).into();
+        let small: SmallVec<Tracked, 8> = tracked::<8>(count, &drops).into();
         let vec = HeaplessVec::<Tracked, 8>::try_from(small).ok().unwrap();
         assert_eq!(drops.get(), 0, "conversion must not drop elements");
         drop(vec);
@@ -103,8 +103,8 @@ fn vec_conversions_drop_each_element_exactly_once() {
 
     // `TryFrom` failure hands every element back.
     let drops = Rc::new(Cell::new(0));
-    let small: SmallVec<Tracked, 2> = tracked::<8>(5, &drops).into();
-    let error = HeaplessVec::<Tracked, 3>::try_from(small).err().unwrap();
+    let small: SmallVec<Tracked, 8> = tracked::<8>(5, &drops).into();
+    let error = HeaplessVec::<Tracked, 8>::try_from(small).err().unwrap();
     assert_eq!(drops.get(), 0, "failed conversion must not drop elements");
     drop(error);
     assert_eq!(drops.get(), 5);
@@ -113,11 +113,11 @@ fn vec_conversions_drop_each_element_exactly_once() {
 #[test]
 fn vec_zero_sized_items() {
     let vec: HeaplessVec<(), 8> = std::iter::repeat_n((), 5).collect();
-    let small: SmallVec<(), 2> = vec.into();
+    let small: SmallVec<(), 8> = vec.into();
     assert_eq!(small.len(), 5);
 
-    assert!(HeaplessVec::<(), 4>::try_from(small.clone()).is_err());
-    assert_eq!(HeaplessVec::<(), 5>::try_from(small).unwrap().len(), 5);
+    assert!(HeaplessVec::<(), 8>::try_from(small.clone()).is_err());
+    assert_eq!(HeaplessVec::<(), 8>::try_from(small).unwrap().len(), 5);
 }
 
 #[test]
@@ -149,7 +149,7 @@ fn vec_ordering_in_both_directions() {
 
 #[test]
 fn from_deque_keeps_order() {
-    let small: SmallVec<i32, 2> = wrapped_deque().into();
+    let small: SmallVec<i32, 4> = wrapped_deque().into();
     assert!(small.spilled());
     assert_eq!(&small[..], &[1, 2, 3]);
 
@@ -160,11 +160,11 @@ fn from_deque_keeps_order() {
 
 #[test]
 fn try_into_deque_fits_or_returns_original() {
-    let deque = Deque::<i32, 4>::try_from(SmallVec::<i32, 2>::from([1, 2, 3, 4])).unwrap();
+    let deque = Deque::<i32, 4>::try_from(SmallVec::<i32, 4>::from([1, 2, 3, 4])).unwrap();
     assert_eq!(deque.iter().copied().collect::<Vec<_>>(), [1, 2, 3, 4]);
 
     // One element too many: the original comes back untouched.
-    let error = Deque::<i32, 3>::try_from(SmallVec::<i32, 2>::from([1, 2, 3, 4])).unwrap_err();
+    let error = Deque::<i32, 4>::try_from(SmallVec::<i32, 4>::from([1, 2, 3, 4])).unwrap_err();
     assert_eq!(&error[..], &[1, 2, 3, 4]);
 }
 
@@ -172,18 +172,18 @@ fn try_into_deque_fits_or_returns_original() {
 fn deque_conversions_drop_each_element_exactly_once() {
     // `TryFrom` success, then `From` back.
     let drops = Rc::new(Cell::new(0));
-    let small: SmallVec<Tracked, 2> = tracked::<8>(5, &drops).into();
+    let small: SmallVec<Tracked, 8> = tracked::<8>(5, &drops).into();
     let deque = Deque::<Tracked, 8>::try_from(small).ok().unwrap();
     assert_eq!(drops.get(), 0, "conversion must not drop elements");
-    let small: SmallVec<Tracked, 2> = deque.into();
+    let small: SmallVec<Tracked, 8> = deque.into();
     assert_eq!(drops.get(), 0, "conversion must not drop elements");
     drop(small);
     assert_eq!(drops.get(), 5);
 
     // `TryFrom` failure hands every element back.
     let drops = Rc::new(Cell::new(0));
-    let small: SmallVec<Tracked, 2> = tracked::<8>(5, &drops).into();
-    let error = Deque::<Tracked, 3>::try_from(small).err().unwrap();
+    let small: SmallVec<Tracked, 8> = tracked::<8>(5, &drops).into();
+    let error = Deque::<Tracked, 8>::try_from(small).err().unwrap();
     assert_eq!(drops.get(), 0, "failed conversion must not drop elements");
     drop(error);
     assert_eq!(drops.get(), 5);

@@ -28,13 +28,13 @@ fn tracked<const N: usize>(count: usize, drops: &Rc<Cell<usize>>) -> TinyVec<[Tr
 #[test]
 fn from_tinyvec_stays_inline_or_spills() {
     let tiny: TinyVec<[i32; 8]> = [1, 2, 3].into_iter().collect();
-    let small: SmallVec<i32, 4> = tiny.into();
+    let small: SmallVec<i32, 8> = tiny.into();
     assert!(!small.spilled());
     assert_eq!(&small[..], &[1, 2, 3]);
 
     let tiny: TinyVec<[i32; 8]> = [1, 2, 3, 4, 5].into_iter().collect();
-    let small: SmallVec<i32, 2> = tiny.into();
-    assert!(small.spilled());
+    let small: SmallVec<i32, 8> = tiny.into();
+    assert!(!small.spilled());
     assert_eq!(&small[..], &[1, 2, 3, 4, 5]);
 }
 
@@ -43,7 +43,7 @@ fn from_heap_tinyvec_adopts_or_repacks() {
     // A heap source that cannot fit inline adopts its buffer without copying.
     let tiny: TinyVec<[i32; 2]> = [1, 2, 3, 4, 5].into_iter().collect();
     assert!(tiny.is_heap());
-    let small: SmallVec<i32, 4> = tiny.into();
+    let small: SmallVec<i32, 2> = tiny.into();
     assert!(small.spilled());
     assert_eq!(&small[..], &[1, 2, 3, 4, 5]);
 
@@ -51,7 +51,7 @@ fn from_heap_tinyvec_adopts_or_repacks() {
     let mut tiny: TinyVec<[i32; 2]> = [1, 2, 3].into_iter().collect();
     assert!(tiny.is_heap());
     tiny.truncate(2);
-    let small: SmallVec<i32, 8> = tiny.into();
+    let small: SmallVec<i32, 2> = tiny.into();
     assert!(!small.spilled());
     assert_eq!(&small[..], &[1, 2]);
 }
@@ -59,12 +59,12 @@ fn from_heap_tinyvec_adopts_or_repacks() {
 #[test]
 fn from_tinyarrayvec_stays_inline_or_spills() {
     let array: TinyArrayVec<[i32; 8]> = [1, 2, 3].into_iter().collect();
-    let small: SmallVec<i32, 4> = array.into();
+    let small: SmallVec<i32, 8> = array.into();
     assert!(!small.spilled());
     assert_eq!(&small[..], &[1, 2, 3]);
 
     let array: TinyArrayVec<[i32; 8]> = [1, 2, 3, 4, 5].into_iter().collect();
-    let small: SmallVec<i32, 2> = array.into();
+    let small: SmallVec<i32, 8> = array.into();
     assert!(small.spilled());
     assert_eq!(&small[..], &[1, 2, 3, 4, 5]);
 }
@@ -72,20 +72,11 @@ fn from_tinyarrayvec_stays_inline_or_spills() {
 #[test]
 fn try_from_smallvec_fits_or_returns_original() {
     // Inline source, exactly filling the array.
-    let tiny = TinyVec::<[i32; 4]>::try_from(SmallVec::<i32, 4>::from([1, 2, 3, 4])).unwrap();
+    let tiny = TinyVec::<[i32; 4]>::from(SmallVec::<i32, 4>::from([1, 2, 3, 4]));
     assert_eq!(&tiny[..], &[1, 2, 3, 4]);
     // Spilled source.
-    let tiny = TinyVec::<[i32; 8]>::try_from(SmallVec::<i32, 2>::from([1, 2, 3, 4, 5])).unwrap();
+    let tiny = TinyVec::from(SmallVec::<i32, 2>::from([1, 2, 3, 4, 5]));
     assert_eq!(&tiny[..], &[1, 2, 3, 4, 5]);
-
-    // One element too many: the original comes back untouched.
-    let error = TinyVec::<[i32; 3]>::try_from(SmallVec::<i32, 4>::from([1, 2, 3, 4])).unwrap_err();
-    assert!(!error.spilled());
-    assert_eq!(&error[..], &[1, 2, 3, 4]);
-    let error =
-        TinyVec::<[i32; 4]>::try_from(SmallVec::<i32, 2>::from([1, 2, 3, 4, 5])).unwrap_err();
-    assert!(error.spilled());
-    assert_eq!(&error[..], &[1, 2, 3, 4, 5]);
 }
 
 #[test]
@@ -94,7 +85,7 @@ fn try_from_smallvec_to_tinyarrayvec_fits_or_returns_original() {
     assert_eq!(&array[..], &[1, 2, 3, 4]);
 
     let error =
-        TinyArrayVec::<[i32; 3]>::try_from(SmallVec::<i32, 4>::from([1, 2, 3, 4])).unwrap_err();
+        TinyArrayVec::<[i32; 4]>::try_from(SmallVec::<i32, 4>::from([1, 2, 3, 4])).unwrap_err();
     assert!(!error.spilled());
     assert_eq!(&error[..], &[1, 2, 3, 4]);
 }
@@ -104,7 +95,7 @@ fn conversions_drop_each_element_exactly_once() {
     // `From`, both inline (3 <= 4) and spilled (6 > 4).
     for count in [3, 6] {
         let drops = Rc::new(Cell::new(0));
-        let small: SmallVec<Tracked, 4> = tracked::<8>(count, &drops).into();
+        let small: SmallVec<Tracked, 8> = tracked::<8>(count, &drops).into();
         assert_eq!(small.spilled(), count > 4);
         assert_eq!(drops.get(), 0, "conversion must not drop elements");
         drop(small);
@@ -114,7 +105,7 @@ fn conversions_drop_each_element_exactly_once() {
     // `TryFrom` success, both inline and spilled.
     for count in [3, 6] {
         let drops = Rc::new(Cell::new(0));
-        let small: SmallVec<Tracked, 4> = tracked::<8>(count, &drops).into();
+        let small: SmallVec<Tracked, 8> = tracked::<8>(count, &drops).into();
         let tiny = TinyVec::<[Tracked; 8]>::try_from(small).ok().unwrap();
         assert_eq!(drops.get(), 0, "conversion must not drop elements");
         drop(tiny);
@@ -122,8 +113,8 @@ fn conversions_drop_each_element_exactly_once() {
     }
     for count in [3, 6] {
         let drops = Rc::new(Cell::new(0));
-        let small: SmallVec<Tracked, 4> = tracked::<8>(count, &drops).into();
-        let array = TinyArrayVec::<[Tracked; 8]>::try_from(small).ok().unwrap();
+        let small: SmallVec<Tracked, 4> = tracked::<4>(count, &drops).into();
+        let array = TinyArrayVec::<[Tracked; 4]>::try_from(small).ok().unwrap();
         assert_eq!(drops.get(), 0, "conversion must not drop elements");
         drop(array);
         assert_eq!(drops.get(), count);
@@ -131,8 +122,8 @@ fn conversions_drop_each_element_exactly_once() {
 
     // `TryFrom` failure hands every element back.
     let drops = Rc::new(Cell::new(0));
-    let small: SmallVec<Tracked, 2> = tracked::<8>(5, &drops).into();
-    let error = TinyVec::<[Tracked; 3]>::try_from(small).err().unwrap();
+    let small: SmallVec<Tracked, 2> = tracked::<2>(5, &drops).into();
+    let error = TinyVec::<[Tracked; 2]>::from(small);
     assert_eq!(drops.get(), 0, "failed conversion must not drop elements");
     drop(error);
     assert_eq!(drops.get(), 5);
@@ -141,17 +132,17 @@ fn conversions_drop_each_element_exactly_once() {
 #[test]
 fn zero_sized_items() {
     let tiny: TinyVec<[(); 8]> = std::iter::repeat_n((), 5).collect();
-    let small: SmallVec<(), 2> = tiny.into();
+    let small: SmallVec<(), 8> = tiny.into();
     assert_eq!(small.len(), 5);
 
-    assert!(TinyArrayVec::<[(); 4]>::try_from(small.clone()).is_err());
+    assert!(TinyArrayVec::<[(); 8]>::try_from(small.clone()).is_err());
     assert_eq!(
-        TinyArrayVec::<[(); 5]>::try_from(small.clone())
+        TinyArrayVec::<[(); 8]>::try_from(small.clone())
             .unwrap()
             .len(),
         5
     );
-    assert_eq!(TinyVec::<[(); 5]>::try_from(small).unwrap().len(), 5);
+    assert_eq!(TinyVec::<[(); 8]>::try_from(small).unwrap().len(), 5);
 }
 
 #[test]

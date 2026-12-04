@@ -35,7 +35,7 @@ impl<Item: Default, const INLINE: usize> From<SmallVec<Item, INLINE, Global>>
     #[inline]
     fn from(smallvec: SmallVec<Item, INLINE, Global>) -> Self {
         if !smallvec.spilled() {
-            let (length, rawsmallvec, Global) = smallvec.parts();
+            let (length, rawsmallvec, Global) = smallvec.into();
             let array = ManuallyDrop::into_inner(unsafe { rawsmallvec.inline });
             TinyVec::Inline(
                 array
@@ -93,7 +93,7 @@ impl<Item: Default, const INLINE: usize, Heap: Allocator> TryFrom<SmallVec<Item,
         smallvec: SmallVec<Item, INLINE, Heap>
     ) -> Result<ArrayVec<[Item; INLINE]>, SmallVec<Item, INLINE, Heap>> {
         if !smallvec.spilled() {
-            let (length, rawsmallvec, _) = smallvec.parts();
+            let (length, rawsmallvec, _) = smallvec.into();
             let length = length.len();
             Ok(ArrayVec::from_array_len(
                 {

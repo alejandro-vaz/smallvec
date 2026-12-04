@@ -19,7 +19,7 @@ impl<Item, const INLINE: usize, Heap: Allocator> IntoIterator for SmallVec<Item,
 
     #[inline]
     fn into_iter(self) -> Self::IntoIter {
-        let (length, rawsmallvec, allocator) = self.parts();
+        let (length, rawsmallvec, allocator) = self.into();
         IntoIter {
             rawsmallvec,
             allocator,

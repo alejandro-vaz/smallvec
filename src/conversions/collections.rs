@@ -54,7 +54,7 @@ impl<Item, const INLINE: usize, Heap: Allocator> From<SmallVec<Item, INLINE, Hea
 {
     #[inline]
     fn from(smallvec: SmallVec<Item, INLINE, Heap>) -> Self {
-        let (length, rawsmallvec, allocator) = smallvec.parts();
+        let (length, rawsmallvec, allocator) = smallvec.into();
         let (length, spilled) = length.parts();
         if !spilled {
             let mut vector = Vec::with_capacity_in(INLINE, allocator);

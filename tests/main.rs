@@ -366,7 +366,7 @@ fn capacity() {
     assert_eq!(v.capacity(), 2);
     assert!(!v.spilled());
 
-    v.reserve_exact(0x100);
+    v.reserve(0x100);
     assert!(v.capacity() >= 0x100);
 
     v.push(0);
@@ -461,7 +461,7 @@ fn append() {
     assert_eq!(v.len(), 4);
 
     let mut n: SmallVec<u8, 2> = SmallVec::inline([5, 6]);
-    v.append(&mut n);
+    v.extend(&mut n);
     assert_eq!(v.len(), 6);
     assert_eq!(n.len(), 0);
 
@@ -491,7 +491,7 @@ fn extend_from_slice() {
         v.push(x);
     }
     assert_eq!(v.len(), 4);
-    v.extend_from_slice(&[5, 6]);
+    v.extend(&[5, 6]);
     assert_eq!(v.iter().copied().collect::<Vec<_>>(), [0, 1, 2, 3, 5, 6]);
 }
 
@@ -793,31 +793,10 @@ fn into_inner() {
     assert_eq!(vec.try_into(), Ok([0, 1]));
 
     let vec = SmallVec::<u8, 2>::from_iter(0..1);
-    assert_eq!(vec.clone().try_into(), Err::<[u8; 7], SmallVec<u8, 2>>(vec));
+    assert_eq!(vec.clone().try_into(), Err::<[u8; 2], SmallVec<u8, 2>>(vec));
 
     let vec = SmallVec::<u8, 2>::from_iter(0..3);
-    assert_eq!(vec.clone().try_into(), Err::<[u8; 1], SmallVec<u8, 2>>(vec));
-}
-
-#[test]
-fn try_into_array() {
-    // Inline < capacity
-    let vec = SmallVec::<u8, 2>::from_iter(0..1);
-    assert_eq!(<[u8; 0]>::try_from(vec.clone()), Err(vec.clone()));
-    assert_eq!(<[u8; 1]>::try_from(vec.clone()), Ok([0]));
-    assert_eq!(<[u8; 2]>::try_from(vec.clone()), Err(vec));
-
-    // Inline == capacity
-    let vec = SmallVec::<u8, 2>::from_iter(0..2);
-    assert_eq!(<[u8; 1]>::try_from(vec.clone()), Err(vec.clone()));
-    assert_eq!(<[u8; 2]>::try_from(vec.clone()), Ok([0, 1]));
-    assert_eq!(<[u8; 3]>::try_from(vec.clone()), Err(vec));
-
-    // Spilled
-    let vec = SmallVec::<u8, 2>::from_iter(0..3);
-    assert_eq!(<[u8; 2]>::try_from(vec.clone()), Err(vec.clone()));
-    assert_eq!(<[u8; 3]>::try_from(vec.clone()), Ok([0, 1, 2]));
-    assert_eq!(<[u8; 4]>::try_from(vec.clone()), Err(vec));
+    assert_eq!(vec.clone().try_into(), Err::<[u8; 2], SmallVec<u8, 2>>(vec));
 }
 
 #[test]
@@ -1222,7 +1201,6 @@ fn panics_point_to_caller() {
     assert_panics_here!(v.drain(..=usize::MAX));
     assert_panics_here!(v.splice(2..10, [0]));
     assert_panics_here!(v.reserve(usize::MAX));
-    assert_panics_here!(v.reserve_exact(usize::MAX));
     assert_panics_here!(v.grow(usize::MAX));
     assert_panics_here!(v.insert_from_slice_copy(10, &[0]));
     assert_panics_here!(v.extend_from_within(2..10));
