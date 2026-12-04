@@ -38,15 +38,14 @@ fn try_from_smallvec_fits_or_returns_original() {
     let array = ArrayVec::<i32, 4>::try_from(SmallVec::<i32, 4>::from([1, 2, 3, 4])).unwrap();
     assert_eq!(&array[..], &[1, 2, 3, 4]);
     // Spilled source.
-    let array = ArrayVec::<i32, 8>::try_from(SmallVec::<i32, 2>::from([1, 2, 3, 4, 5])).unwrap();
+    let array = ArrayVec::try_from(SmallVec::<i32, 6>::from([1, 2, 3, 4, 5])).unwrap();
     assert_eq!(&array[..], &[1, 2, 3, 4, 5]);
 
     // One element too many: the original comes back untouched.
-    let error = ArrayVec::<i32, 3>::try_from(SmallVec::<i32, 4>::from([1, 2, 3, 4])).unwrap_err();
+    let error = ArrayVec::try_from(SmallVec::<i32, 3>::from([1, 2, 3, 4])).unwrap_err();
     assert!(!error.spilled());
     assert_eq!(&error[..], &[1, 2, 3, 4]);
-    let error =
-        ArrayVec::<i32, 4>::try_from(SmallVec::<i32, 2>::from([1, 2, 3, 4, 5])).unwrap_err();
+    let error = ArrayVec::try_from(SmallVec::<i32, 2>::from([1, 2, 3, 4, 5])).unwrap_err();
     assert!(error.spilled());
     assert_eq!(&error[..], &[1, 2, 3, 4, 5]);
 }
@@ -67,7 +66,7 @@ fn conversions_drop_each_element_exactly_once() {
     for count in [3, 6] {
         let drops = Rc::new(Cell::new(0));
         let small: SmallVec<Tracked, 4> = tracked::<8>(count, &drops).into();
-        let array = ArrayVec::<Tracked, 8>::try_from(small).ok().unwrap();
+        let array = ArrayVec::try_from(small).ok().unwrap();
         assert_eq!(drops.get(), 0, "conversion must not drop elements");
         drop(array);
         assert_eq!(drops.get(), count);
@@ -76,7 +75,7 @@ fn conversions_drop_each_element_exactly_once() {
     // `TryFrom` failure hands every element back.
     let drops = Rc::new(Cell::new(0));
     let small: SmallVec<Tracked, 2> = tracked::<8>(5, &drops).into();
-    let error = ArrayVec::<Tracked, 3>::try_from(small).err().unwrap();
+    let error = ArrayVec::try_from(small).err().unwrap();
     assert_eq!(drops.get(), 0, "failed conversion must not drop elements");
     drop(error);
     assert_eq!(drops.get(), 5);
@@ -88,8 +87,8 @@ fn zero_sized_items() {
     let small: SmallVec<(), 2> = array.into();
     assert_eq!(small.len(), 5);
 
-    assert!(ArrayVec::<(), 4>::try_from(small.clone()).is_err());
-    assert_eq!(ArrayVec::<(), 5>::try_from(small).unwrap().len(), 5);
+    assert!(ArrayVec::try_from(small.clone()).is_err());
+    assert_eq!(ArrayVec::try_from(small).unwrap().len(), 5);
 }
 
 #[test]

@@ -44,6 +44,8 @@ mod zerocopy;
 
 #[cfg(any(feature = "internals", feature = "nightly"))]
 use add_syntax::prepend;
+#[cfg(any(feature = "schemars", feature = "proptest"))]
+use alloc::vec::Vec;
 #[cfg(feature = "arbitrary")]
 use arbitrary::{
     Arbitrary,
@@ -68,6 +70,8 @@ use defmt::{
 #[cfg(feature = "encase")]
 use encase::impl_rts_array;
 pub use error::SmallVecError;
+#[cfg(feature = "internals")]
+pub use iterators::intoiter::IntoIter;
 #[cfg(feature = "proptest")]
 use proptest::{
     arbitrary::Arbitrary as Proptest,
@@ -88,20 +92,8 @@ use std::io::{
 };
 #[cfg(feature = "zeroize")]
 use zeroize::Zeroize;
-#[cfg(feature = "schemars")]
 use {
-    alloc::borrow::Cow,
-    schemars::{
-        JsonSchema,
-        Schema,
-        SchemaGenerator
-    }
-};
-use {
-    alloc::{
-        alloc::Global,
-        vec::Vec
-    },
+    alloc::alloc::Global,
     core::{
         alloc::{
             Allocator,
@@ -144,12 +136,20 @@ use {
     outlives::Outlives,
     range::range
 };
+#[cfg(feature = "schemars")]
+use {
+    alloc::borrow::Cow,
+    schemars::{
+        JsonSchema,
+        Schema,
+        SchemaGenerator
+    }
+};
 #[cfg_attr(feature = "internals", prepend(pub))]
 use {
     iterators::{
         drain::Drain,
         extractif::ExtractIf,
-        intoiter::IntoIter,
         splice::Splice
     },
     locatedlength::LocatedLength,

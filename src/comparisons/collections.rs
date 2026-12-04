@@ -71,6 +71,7 @@ impl<Item: PartialEq<Other>, Other, const INLINE: usize, Heap: Allocator> Partia
         before == first && after == second
     }
 }
+#[cfg(feature = "equivalent")]
 impl<Item: Equivalent<Other>, Other, const INLINE: usize, Heap: Allocator>
     Equivalent<SmallVec<Other, INLINE, Heap>> for VecDeque<Item>
 {
@@ -92,6 +93,7 @@ impl<Item: Equivalent<Other>, Other, const INLINE: usize, Heap: Allocator>
                 .all(|(item, key)| item.equivalent(key))
     }
 }
+#[cfg(feature = "equivalent")]
 impl<Item: Equivalent<Other>, Other, const INLINE: usize, Heap: Allocator>
     Equivalent<VecDeque<Other>> for SmallVec<Item, INLINE, Heap>
 {
@@ -129,6 +131,7 @@ impl<Item: PartialOrd<Other>, Other, const INLINE: usize, Heap: Allocator>
         self.iter().partial_cmp(other.iter())
     }
 }
+#[cfg(feature = "equivalent")]
 impl<Item: Comparable<Other>, Other, const INLINE: usize, Heap: Allocator>
     Comparable<SmallVec<Other, INLINE, Heap>> for VecDeque<Item>
 {
@@ -145,6 +148,7 @@ impl<Item: Comparable<Other>, Other, const INLINE: usize, Heap: Allocator>
             .unwrap_or_else(|| self.len().cmp(&key.len()))
     }
 }
+#[cfg(feature = "equivalent")]
 impl<Item: Comparable<Other>, Other, const INLINE: usize, Heap: Allocator>
     Comparable<VecDeque<Other>> for SmallVec<Item, INLINE, Heap>
 {
