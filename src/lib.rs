@@ -467,26 +467,52 @@ impl<Item, const INLINE: usize, Heap: Allocator> SmallVec<Item, INLINE, Heap> {
     #[inline]
     #[must_use]
     pub fn push_mut(&mut self, value: Item) -> &mut Item {
-        self.reserve(1);
+        let length = self.len();
+        if length == self.capacity() {
+            self.reserve(1);
+        }
+
         // SAFETY: `length < capacity` after the reserve,
         //         so the offset stays in bounds of the allocation.
-        let pointer = unsafe { self.as_mut_ptr().add(self.len()) };
-        // SAFETY: pointer is a valid reference because we are writing into it
-        // and new element increases length by one
-        unsafe {
-            pointer.write(value);
-            self.length.increase(1);
-            pointer.as_mut_unchecked()
+        let pointer = unsafe { self.as_mut_ptr().add(length) };
+        // SAFETY: we allocated enough space in case it wasn't enough, so the
+        // address is valid for writes.
+        unsafe { pointer.write(value) };
+
+        // LEGAL: all elements in `0..length + 1` are initialized.
+        {
+            // This block is an exact copy of `self.set_len`.
+            // We have to do this so that Miri doesn't report a "Stacked
+            // Borrows" rule violation. See PR/406
+
+            // SAFETY: we have wrote the value to the address already
+            unsafe {
+                self.length.increase(1);
+            }
         }
+
+        // SAFETY: `pointer` is aligned, non-null and points to the element
+        // initialized         above; the borrow is tied to `&mut self`,
+        // so it is exclusive.
+        unsafe { &mut *pointer }
     }
 
     #[inline(always)]
     pub fn pop(&mut self) -> Option<Item> {
-        // SAFETY: element is initialized and length is not zero
-        (!self.is_empty()).then(|| unsafe {
+        let length = self.len();
+        if length == 0 {
+            return None;
+        }
+        let new_len = length - 1;
+        // SAFETY: new_len < length since length is non-zero and
+        // we are returning ownership of the current value.
+        unsafe {
             self.length.decrease(1);
-            self.as_mut_ptr().add(self.len()).read()
-        })
+        }
+        // SAFETY: this element was initialized and we just gave up ownership of
+        // it, so we can give it away
+        let value = unsafe { self.as_mut_ptr().add(new_len).read() };
+        Some(value)
     }
 
     #[inline(always)]
