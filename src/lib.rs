@@ -1067,8 +1067,8 @@ impl<Item, const INLINE: usize, Heap: Allocator> SmallVec<Item, INLINE, Heap> {
 
     #[inline(always)]
     #[must_use = "dropping the parts leaks the elements and the heap buffer"]
-    #[cfg(feature = "internals")]
-    pub fn parts(self) -> (LocatedLength<Item>, RawSmallVec<Item, INLINE>, Heap) {
+    #[cfg_attr(feature = "internals", prepend(pub))]
+    fn parts(self) -> (LocatedLength<Item>, RawSmallVec<Item, INLINE>, Heap) {
         let smallvec = ManuallyDrop::new(self);
         // SAFETY: `this` is never dropped or used again, so each field is moved
         // out exactly once and `Drop for SmallVec` never runs.
