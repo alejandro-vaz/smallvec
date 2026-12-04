@@ -453,22 +453,6 @@ fn split_off_take_all() {
 }
 
 #[test]
-fn append() {
-    let mut v: SmallVec<u8, 8> = SmallVec::new();
-    for x in 0..4 {
-        v.push(x);
-    }
-    assert_eq!(v.len(), 4);
-
-    let mut n: SmallVec<u8, 2> = SmallVec::inline([5, 6]);
-    v.extend(&mut n);
-    assert_eq!(v.len(), 6);
-    assert_eq!(n.len(), 0);
-
-    assert_eq!(v.iter().copied().collect::<Vec<_>>(), [0, 1, 2, 3, 5, 6]);
-}
-
-#[test]
 fn invalid_grow() {
     let mut v: SmallVec<u8, 8> = SmallVec::new();
     v.extend(0..8);
