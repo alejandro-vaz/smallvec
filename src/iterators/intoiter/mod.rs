@@ -33,14 +33,10 @@ use {
 
 #[doc = include_str!("../../../docs/IntoIter.md")]
 pub struct IntoIter<Item, const INLINE: usize, Heap: Allocator = Global> {
-    #[doc = include_str!("../../../docs/IntoIter/rawsmallvec.md")]
-    pub rawsmallvec: RawSmallVec<Item, INLINE>,
-    #[doc = include_str!("../../../docs/IntoIter/allocator.md")]
-    pub allocator: Heap,
-    #[doc = include_str!("../../../docs/IntoIter/position.md")]
-    pub position: usize,
-    #[doc = include_str!("../../../docs/IntoIter/length.md")]
-    pub length: LocatedLength<Item>
+    pub(crate) rawsmallvec: RawSmallVec<Item, INLINE>,
+    pub(crate) allocator: Heap,
+    pub(crate) position: usize,
+    pub(crate) length: LocatedLength<Item>
 }
 
 unsafe impl<Item: Send, const INLINE: usize, Heap: Allocator + Send> Send

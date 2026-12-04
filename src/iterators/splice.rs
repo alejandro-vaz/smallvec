@@ -31,10 +31,8 @@ pub struct Splice<
     const INLINE: usize,
     Heap: Allocator = Global
 > {
-    #[doc = include_str!("../../docs/Splice/drain.md")]
-    pub drain: Drain<'valid, Iterable::Item, INLINE, Heap>,
-    #[doc = include_str!("../../docs/Splice/replacement.md")]
-    pub replacement: Iterable
+    pub(crate) drain: Drain<'valid, Iterable::Item, INLINE, Heap>,
+    pub(crate) replacement: Iterable
 }
 
 impl<Iterable: Iterator, const INLINE: usize, Heap: Allocator> Iterator
