@@ -4,14 +4,16 @@ use {
         locatedlength::LocatedLength,
         rawsmallvec::RawSmallVec
     },
+    alloc::alloc::Global,
     core::{
         alloc::Allocator,
         mem::ManuallyDrop
-    },
-    alloc::alloc::Global
+    }
 };
 
-impl<Item, const INLINE: usize, Heap: Allocator> From<SmallVec<Item, INLINE, Heap>> for (LocatedLength<Item>, RawSmallVec<Item, INLINE>, Heap) {
+impl<Item, const INLINE: usize, Heap: Allocator> From<SmallVec<Item, INLINE, Heap>>
+    for (LocatedLength<Item>, RawSmallVec<Item, INLINE>, Heap)
+{
     #[inline(always)]
     fn from(value: SmallVec<Item, INLINE, Heap>) -> Self {
         let smallvec = ManuallyDrop::new(value);
@@ -25,7 +27,9 @@ impl<Item, const INLINE: usize, Heap: Allocator> From<SmallVec<Item, INLINE, Hea
     }
 }
 
-impl<Item, const INLINE: usize> From<SmallVec<Item, INLINE, Global>> for (LocatedLength<Item>, RawSmallVec<Item, INLINE>) {
+impl<Item, const INLINE: usize> From<SmallVec<Item, INLINE, Global>>
+    for (LocatedLength<Item>, RawSmallVec<Item, INLINE>)
+{
     #[inline(always)]
     fn from(value: SmallVec<Item, INLINE, Global>) -> Self {
         let (length, rawsmallvec, Global) = value.into();
