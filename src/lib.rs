@@ -267,12 +267,18 @@ impl<Item, const INLINE: usize> SmallVec<Item, INLINE, Global> {
 
 #[allow(missing_docs)]
 impl<Item, const INLINE: usize, Heap: Allocator> SmallVec<Item, INLINE, Heap> {
+    /// # Safety
+    /// 
+    /// nothing here yet
     #[inline(always)]
     pub const unsafe fn set_len(&mut self, length: usize) {
         self.length = LocatedLength::new(length, self.length.spilled());
     }
 
-    #[inline(always)]
+    #[inline(always)]    
+    /// # Safety
+    /// 
+    /// nothing here yet
     pub const unsafe fn relocate(&mut self, spilled: bool) {
         self.length = LocatedLength::new(self.length.len(), spilled);
     }
@@ -477,7 +483,7 @@ impl<Item, const INLINE: usize, Heap: Allocator> SmallVec<Item, INLINE, Heap> {
     #[inline(always)]
     pub fn pop(&mut self) -> Option<Item> {
         // SAFETY: element is initialized and length is not zero
-        (self.len() != 0).then(|| unsafe {
+        (!self.is_empty()).then(|| unsafe {
             self.length.decrease(1);
             self.as_mut_ptr().add(self.len()).read()
         })

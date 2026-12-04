@@ -97,6 +97,7 @@ impl<Iterable: Iterator, const INLINE: usize, Heap: Allocator> Drop
             SmallVec::<_, INLINE, _>::new_in(&unsafe { self.drain.vec.as_ref() }.allocator);
         smallvec.extend(&mut self.replacement);
         let mut collected = smallvec.into_iter();
+        #[allow(clippy::len_zero)]
         if collected.len() > 0 {
             unsafe {
                 self.drain.move_tail(collected.len());

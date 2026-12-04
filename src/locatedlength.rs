@@ -70,7 +70,7 @@ impl<Item> LocatedLength<Item> {
 
 impl<Item> Clone for LocatedLength<Item> {
     #[inline(always)]
-    fn clone(&self) -> Self { LocatedLength(self.0, PhantomData) }
+    fn clone(&self) -> Self { *self }
 }
 
 impl<Item> Copy for LocatedLength<Item> {}
