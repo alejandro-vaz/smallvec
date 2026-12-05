@@ -6,7 +6,7 @@ use {
 };
 
 /// # Safety
-/// 
+///
 /// The allocated pointers must be valid for 'valid
 pub unsafe trait Outlives<'valid> {}
 
