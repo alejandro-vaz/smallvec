@@ -5,12 +5,12 @@ use {
     core::alloc::Allocator
 };
 
-pub trait Outlives<'valid> {}
+pub unsafe trait Outlives<'valid> {}
 
-impl Outlives<'static> for Global {}
+unsafe impl Outlives<'static> for Global {}
 
 #[cfg(feature = "std")]
-impl Outlives<'static> for System {}
+unsafe impl Outlives<'static> for System {}
 
-impl<'valid, Heap: Allocator> Outlives<'valid> for &'valid Heap {}
-impl<'valid, Heap: Allocator> Outlives<'valid> for &'valid mut Heap {}
+unsafe impl<'valid, Heap: Allocator> Outlives<'valid> for &'valid Heap {}
+unsafe impl<'valid, Heap: Allocator> Outlives<'valid> for &'valid mut Heap {}

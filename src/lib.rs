@@ -131,8 +131,7 @@ use {
             from_raw_parts_mut
         }
     },
-    newrange::NewRange,
-    outlives::Outlives
+    newrange::NewRange
 };
 pub use {
     error::SmallVecError,
@@ -146,6 +145,7 @@ pub use {
 #[cfg_attr(feature = "internals", prepend(pub))]
 use {
     locatedlength::LocatedLength,
+    outlives::Outlives,
     rawsmallvec::RawSmallVec
 };
 
