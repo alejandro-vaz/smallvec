@@ -1720,14 +1720,14 @@ impl<Item: Zeroize, const INLINE: usize, Heap: Allocator> Zeroize for SmallVec<I
                 .as_mut_unchecked()
                 .zeroize();
             if self.spilled() {
-                let pointer = self.raw.heap;
-                self.allocator
-                    .deallocate(pointer.cast(), Layout::for_value_raw(pointer.as_ptr()));
+                let heap = self.raw.heap;
                 self.raw
                     .as_mut_ptr_inline()
                     .cast::<[MaybeUninit<Item>; INLINE]>()
                     .as_mut_unchecked()
                     .zeroize();
+                // The inline buffer overlaps the heap pointer in the union.
+                self.raw.heap = heap;
             }
         }
     }
