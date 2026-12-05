@@ -5,6 +5,9 @@ use {
     core::alloc::Allocator
 };
 
+/// # Safety
+/// 
+/// The allocated pointers must be valid for 'valid
 pub unsafe trait Outlives<'valid> {}
 
 unsafe impl Outlives<'static> for Global {}

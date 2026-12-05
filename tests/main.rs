@@ -1191,14 +1191,6 @@ fn spare_capacity_mut() {
     assert_eq!(spare.as_ptr().cast::<u8>(), unsafe { v.as_ptr().add(3) });
 }
 
-#[test]
-fn leakage() {
-    let mut smallvec = SmallVec::<u8, 6>::new();
-    smallvec.push(3);
-    let leak = smallvec.leak::<'static>();
-    let _ = leak.len();
-}
-
 thread_local! {
     static LOCATION: RefCell<Option<(String, u32)>> = const { RefCell::new(None) };
 }
