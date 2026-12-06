@@ -74,4 +74,6 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@1.100
-      - run: cargo build
+      - run: cargo install cargo-msrv
+      - run: cargo msrv verify
+      - run: cargo msrv verify --all-features

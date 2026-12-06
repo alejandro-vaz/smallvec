@@ -1714,11 +1714,12 @@ impl<Item: Zeroize, const INLINE: usize, Heap: Allocator> Zeroize for SmallVec<I
         self.clear();
         // SAFETY: pointer is valid
         unsafe {
-            self.as_mut_ptr()
-                .cast::<MaybeUninit<Item>>()
-                .cast_slice(self.capacity())
-                .as_mut_unchecked()
-                .zeroize();
+            slice_from_raw_parts_mut(
+                self.as_mut_ptr().cast::<MaybeUninit<Item>>(),
+                self.capacity()
+            )
+            .as_mut_unchecked()
+            .zeroize();
             if self.spilled() {
                 let heap = self.raw.heap;
                 self.raw
