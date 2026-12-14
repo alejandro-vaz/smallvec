@@ -1,28 +1,8 @@
-# rust-smallvec
-
-> [!WARNING]
-> smallvec v2 is on pre-release
->
-> this means that there might be unexpected changes between versions. see the changelog
-> for detailed breakdowns
->
-> changes include, but are not limited to:
->
-> - breaking API changes
-> - deprecation of items
-> - adding, removing or modifying features
->
-> beware that this is a pre-release and we can't ensure that there are no vulnerabilities
-> or corner cases. if this feels like a substantial risk to you,
-> please downgrade to the latest v1 version
-> we are looking for people to test this v2 version,
-> so feel free to play around with
-> smallvec and use it for your purposes
-> if this warning is not a concern, and please file
-> an issue on the repo
-> if you find some unexpected behavior or have a request for a feature
+# SmallVec
 
 [Release notes](https://github.com/smallvec/smallvec/releases)
+
+[Migration Guide](https://smallvec.rs/blog/Migration-Guide)
 
 Small vectors in various sizes. These store a certain number of elements
 inline, and fall back to the heap for larger allocations.  This can be a
