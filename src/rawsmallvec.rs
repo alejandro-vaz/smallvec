@@ -31,8 +31,17 @@ use {
 };
 
 #[repr(C)]
+/// The storage union used by `SmallVec`.
+///
+/// The active member is tracked separately by [`LocatedLength`]. Reading a
+/// union field is unsafe; callers must first establish that the matching
+/// storage member is active and that its allocation and initialized prefix are
+/// valid. This type is exposed only with the `internals` feature.
 pub union RawSmallVec<Item, const INLINE: usize> {
+    /// Inline buffer; active when the corresponding length is not marked
+    /// spilled.
     pub inline: ManuallyDrop<[MaybeUninit<Item>; INLINE]>,
+    /// Heap buffer; active when the corresponding length is marked spilled.
     pub heap: NonNull<[MaybeUninit<Item>]>
 }
 
@@ -52,6 +61,7 @@ impl<Item, const INLINE: usize> DeFormat for RawSmallVec<Item, INLINE> {
 }
 
 impl<Item, const INLINE: usize> RawSmallVec<Item, INLINE> {
+    /// Creates an empty inline buffer with uninitialized slots.
     #[inline]
     pub const fn new() -> Self {
         Self {
@@ -59,6 +69,9 @@ impl<Item, const INLINE: usize> RawSmallVec<Item, INLINE> {
         }
     }
 
+    /// Returns a pointer to the start of inline storage.
+    ///
+    /// The pointer is non-null and aligned, but its slots are uninitialized.
     #[inline]
     pub const fn as_ptr_inline(&self) -> *const Item {
         // With no inline capacity, use a dangling pointer like `Vec` does, so
@@ -73,6 +86,9 @@ impl<Item, const INLINE: usize> RawSmallVec<Item, INLINE> {
         (unsafe { &raw const self.inline }).cast()
     }
 
+    /// Returns a mutable pointer to the start of inline storage.
+    ///
+    /// The pointer is non-null and aligned, but its slots are uninitialized.
     #[inline]
     pub const fn as_mut_ptr_inline(&mut self) -> *mut Item {
         // See `as_ptr_inline`.
@@ -84,6 +100,8 @@ impl<Item, const INLINE: usize> RawSmallVec<Item, INLINE> {
         (unsafe { &raw mut self.inline }).cast()
     }
 
+    /// Returns a pointer to the active buffer.
+    ///
     /// # Safety
     ///
     /// `spilled` must be true if and only if `self.heap` is the active member.
@@ -96,6 +114,8 @@ impl<Item, const INLINE: usize> RawSmallVec<Item, INLINE> {
         }
     }
 
+    /// Returns a mutable pointer to the active buffer.
+    ///
     /// # Safety
     ///
     /// `spilled` must be true if and only if `self.heap` is the active member.
@@ -108,6 +128,8 @@ impl<Item, const INLINE: usize> RawSmallVec<Item, INLINE> {
         }
     }
 
+    /// Returns the active buffer's capacity.
+    ///
     /// # Safety
     ///
     /// `spilled` must be true if and only if `self.heap` is the active member.
@@ -122,11 +144,14 @@ impl<Item, const INLINE: usize> RawSmallVec<Item, INLINE> {
         }
     }
 
-    /// Allocates or reallocates the heap buffer to hole `new_capacity`
+    /// Allocates or reallocates the heap buffer to hold `new_capacity`
     /// elements.
     ///
     /// After returning `Ok(())`, `self.heap` is the active member, so the
-    /// caller must mark `length` as spilled.
+    /// caller must mark the corresponding `LocatedLength` as spilled before
+    /// accessing the raw storage again.
+    /// On allocation failure or capacity overflow, the original storage stays
+    /// active and unchanged.
     ///
     /// # Safety
     ///

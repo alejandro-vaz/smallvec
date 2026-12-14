@@ -64,6 +64,8 @@ impl<Item, const INLINE: usize, Heap: Allocator> DerefMut for SmallVec<Item, INL
 }
 
 #[cfg(feature = "nightly")]
+// SAFETY: `SmallVec`'s `Deref` target is `[Item]`, whose shared dereferences
+// are pure; interior mutability, if present, follows `Item`'s own semantics.
 unsafe impl<Item, const INLINE: usize, Heap: Allocator> Pure for SmallVec<Item, INLINE, Heap> {}
 
 #[cfg(feature = "stable-deref")]

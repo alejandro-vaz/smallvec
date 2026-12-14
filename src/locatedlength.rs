@@ -13,7 +13,9 @@ use defmt::{
     write as dewrite
 };
 
-/// Vec guarantees that its length is always less than [`isize::MAX`] in
+/// Compact length and storage-location metadata used by `SmallVec`.
+///
+/// `Vec` guarantees that its length is always less than [`isize::MAX`] in
 /// *bytes*.
 ///
 /// For a non-ZST, this means that the length is less than `isize::MAX` objects,
@@ -62,8 +64,12 @@ impl<Item> LocatedLength<Item> {
     const SHIFT: u32 = (size_of::<Item>() != 0) as u32;
     const TAG: usize = Self::SHIFT as usize;
 
-    /// For non-ZST `Item`, `length` must not exceed `isize::MAX`.
-    /// For ZST `Item`, `spilled` must be `false`.
+    /// Creates metadata from an element count and a storage-location flag.
+    ///
+    /// For non-ZST `Item`, `length` must not exceed `isize::MAX`. For ZST
+    /// `Item`, `spilled` must be `false`. Callers constructing storage from
+    /// this metadata must ensure the corresponding buffer and initialization
+    /// state match it.
     #[inline(always)]
     pub const fn new(length: usize, spilled: bool) -> Self {
         Self(
@@ -72,16 +78,23 @@ impl<Item> LocatedLength<Item> {
         )
     }
 
+    /// Returns the element count recorded in this value.
     #[inline(always)]
     pub const fn len(self) -> usize { self.0 >> Self::SHIFT }
 
+    /// Returns whether the metadata marks heap storage as active.
     #[inline(always)]
     #[must_use]
     pub const fn is_spilled(self) -> bool { self.0 & Self::TAG != 0 }
 
+    /// Returns the element count and whether heap storage is active.
     #[inline(always)]
     pub const fn parts(self) -> (usize, bool) { (self.0 >> Self::SHIFT, (self.0 & Self::TAG) != 0) }
 
+    /// Sets the storage-location flag for non-zero-sized item types.
+    ///
+    /// This changes metadata only; the caller must ensure the selected storage
+    /// is valid and active before using it with this value.
     #[inline(always)]
     pub const fn set_location<const ON: bool>(&mut self) {
         if Self::TAG != 0 {
@@ -89,10 +102,12 @@ impl<Item> LocatedLength<Item> {
         }
     }
 
+    /// Adds `amount` to the stored element count.
+    ///
     /// # Safety
     ///
-    /// On 64-bit targets, `self.len() + n` must not overflow and must not
-    /// exceed `isize::MAX` for non-ZST `Item`, or `usize::MAX` for ZST `Item`.
+    /// `self.len() + amount` must not overflow and must not exceed
+    /// `isize::MAX` for non-ZST `Item`, or `usize::MAX` for ZST `Item`.
     #[inline(always)]
     pub const unsafe fn add(&mut self, amount: usize) {
         if const { size_of::<Item>() == 0 || cfg!(not(target_pointer_width = "64")) } {
@@ -102,9 +117,11 @@ impl<Item> LocatedLength<Item> {
         }
     }
 
+    /// Subtracts `amount` from the stored element count.
+    ///
     /// # Safety
     ///
-    /// current length must be greater equal than n
+    /// The current length must be greater than or equal to `amount`.
     #[inline(always)]
     pub const unsafe fn sub(&mut self, n: usize) { self.0 -= n << Self::SHIFT; }
 }

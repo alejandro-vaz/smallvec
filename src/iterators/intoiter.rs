@@ -35,6 +35,8 @@ use {
 ///
 /// Returned from [`SmallVec::into_iter`][1].
 ///
+/// Dropping the iterator drops all items that have not been yielded.
+///
 /// [1]: struct.SmallVec.html#method.into_iter
 pub struct IntoIter<Item, const INLINE: usize, Heap: Allocator = Global> {
     // # Safety
@@ -48,13 +50,14 @@ pub struct IntoIter<Item, const INLINE: usize, Heap: Allocator = Global> {
     end: LocatedLength<Item>
 }
 
-// SAFETY: IntoIter has unique ownership of its contents.  Sending (or sharing)
-// an `IntoIter<Item, INLINE>` is equivalent to sending (or sharing) a
-// `SmallVec<Item, INLINE, Global>`.
+// SAFETY: moving the iterator transfers ownership of its elements and
+// allocator, both of which are `Send` under these bounds.
 unsafe impl<Item: Send, const INLINE: usize, Heap: Allocator + Send> Send
     for IntoIter<Item, INLINE, Heap>
 {
 }
+// SAFETY: shared access exposes only shared references to remaining elements,
+// and the allocator is shared only when it implements `Sync`.
 unsafe impl<Item: Sync, const INLINE: usize, Heap: Allocator + Sync> Sync
     for IntoIter<Item, INLINE, Heap>
 {
@@ -92,6 +95,9 @@ impl<Item, const INLINE: usize, Heap: Allocator> IntoIter<Item, INLINE, Heap> {
         note = "use `<IntoIter<Item, INLINE, Heap> as AsRef<[Item]>>::as_ref` instead"
     )]
     #[inline(always)]
+    /// Returns the remaining items as a slice.
+    ///
+    /// Deprecated alias for `AsRef<[Item]>::as_ref`.
     pub fn as_slice(&self) -> &[Item] { self.as_ref() }
 
     #[deprecated(
@@ -99,6 +105,9 @@ impl<Item, const INLINE: usize, Heap: Allocator> IntoIter<Item, INLINE, Heap> {
         note = "use `<IntoIter<Item, INLINE, Heap> as AsMut<[Item]>>::as_mut` instead"
     )]
     #[inline(always)]
+    /// Returns the remaining items as a mutable slice.
+    ///
+    /// Deprecated alias for `AsMut<[Item]>::as_mut`.
     pub fn as_mut_slice(&mut self) -> &mut [Item] { self.as_mut() }
 }
 

@@ -21,13 +21,23 @@ use {
     }
 };
 
+/// An iterator that yields removed elements and inserts replacement items.
+///
+/// Returned from [`SmallVec::splice`](crate::SmallVec::splice). Removed
+/// elements that are not yielded are dropped when the splice is dropped;
+/// replacement items are inserted at that time. If the iterator is forgotten,
+/// the vector's length remains at the start of the replaced range and the
+/// removed items and tail are leaked; remaining values in the replacement
+/// iterator are also not dropped.
 pub struct Splice<
     'valid,
     Iterable: Iterator + 'valid,
     const INLINE: usize,
     Heap: Allocator = Global
 > {
+    /// Iterator over the removed elements.
     pub drain: Drain<'valid, Iterable::Item, INLINE, Heap>,
+    /// Remaining items to insert when this splice is dropped.
     pub replacement: Iterable
 }
 

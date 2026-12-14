@@ -34,6 +34,11 @@ use {
 ///
 /// Returned from [`SmallVec::drain`][1].
 ///
+/// Items not yielded before this iterator is dropped are dropped. The elements
+/// after the drained range are shifted into place when the iterator is dropped.
+/// Forgetting the iterator may leave the vector shortened to the prefix before
+/// the drained range.
+///
 /// [1]: struct.SmallVec.html#method.drain
 pub struct Drain<'valid, Item: 'valid, const INLINE: usize, Heap: Allocator = Global> {
     // `vec` points to a valid object within its lifetime.
@@ -159,6 +164,9 @@ impl<Item, const INLINE: usize, Heap: Allocator> Drain<'_, Item, INLINE, Heap> {
     )]
     #[must_use]
     #[inline(always)]
+    /// Returns the remaining drained elements as a slice.
+    ///
+    /// Deprecated alias for `AsRef<[Item]>::as_ref`.
     pub fn as_slice(&self) -> &[Item] { self.as_ref() }
 
     /// The range from `self.vec.length` to `self.tail_start` contains elements

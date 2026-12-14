@@ -156,16 +156,40 @@ use {
 };
 
 #[repr(C)]
+/// A vector that stores up to `INLINE` elements inline and spills to an
+/// allocator-managed buffer when it grows beyond that capacity.
+///
+/// The vector owns every element in `0..len()`. For non-zero-sized items,
+/// `capacity()` is at least `INLINE`; zero-sized items have an effectively
+/// unlimited capacity and never spill. The allocator is retained for the
+/// lifetime of the vector and is used to grow, shrink, and free its heap
+/// buffer.
+///
+/// # Examples
+///
+/// ```
+/// use smallvec::SmallVec;
+///
+/// let mut values: SmallVec<_, 4> = SmallVec::from([1, 2, 3]);
+/// values.push(4);
+/// assert!(!values.spilled());
+/// values.push(5);
+/// assert!(values.spilled());
+/// ```
 pub struct SmallVec<Item, const INLINE: usize, Heap: Allocator = Global> {
     length: LocatedLength<Item>,
     raw: RawSmallVec<Item, INLINE>,
     allocator: Heap
 }
 
+// SAFETY: moving the vector transfers ownership of its elements and allocator;
+// both are `Send` under these bounds.
 unsafe impl<Item: Send, const INLINE: usize, Heap: Allocator + Send> Send
     for SmallVec<Item, INLINE, Heap>
 {
 }
+// SAFETY: shared access exposes only shared references to elements, and the
+// allocator is shared only when it implements `Sync`.
 unsafe impl<Item: Sync, const INLINE: usize, Heap: Allocator + Sync> Sync
     for SmallVec<Item, INLINE, Heap>
 {
@@ -177,18 +201,35 @@ impl<Item, const INLINE: usize> Default for SmallVec<Item, INLINE, Global> {
 }
 
 impl<Item, const INLINE: usize> SmallVec<Item, INLINE, Global> {
+    /// Creates an empty vector that uses the global allocator if it spills.
     #[inline(always)]
     pub const fn new() -> SmallVec<Item, INLINE, Global> { Self::new_in(Global) }
 
+    /// Tries to create a vector with at least `capacity` slots.
+    ///
+    /// Capacity up to `INLINE` is provided by inline storage without an
+    /// allocation. Returns [`SmallVecError::CapacityOverflow`] if the requested
+    /// allocation cannot be represented, or [`SmallVecError::AllocationError`]
+    /// if allocation fails.
     #[inline(always)]
     pub fn try_with_capacity(capacity: usize) -> Result<Self, SmallVecError> {
         Self::try_with_capacity_in(capacity, Global)
     }
 
+    /// Creates a vector with at least `capacity` slots.
+    ///
+    /// Capacity up to `INLINE` is provided by inline storage. Panics or invokes
+    /// the allocation error handler if the requested capacity cannot be
+    /// obtained.
     #[inline(always)]
     #[track_caller]
     pub fn with_capacity(capacity: usize) -> Self { Self::with_capacity_in(capacity, Global) }
 
+    /// Creates a vector from an array, storing its elements inline.
+    ///
+    /// # Panics
+    ///
+    /// Panics at compile time if `S > INLINE`.
     #[inline]
     pub const fn inline<const S: usize>(elements: [Item; S]) -> Self {
         const {
@@ -225,6 +266,15 @@ impl<Item, const INLINE: usize> SmallVec<Item, INLINE, Global> {
         }
     }
 
+    /// Creates a vector from an initialized inline buffer and a logical length.
+    ///
+    /// Elements in `buf[..length]` become the vector's contents. Initialized
+    /// elements in the remainder of `buf` are dropped before this method
+    /// returns.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `length > INLINE`.
     #[inline]
     #[track_caller]
     pub fn inline_with_length(buf: [Item; INLINE], length: usize) -> Self {
@@ -252,9 +302,11 @@ impl<Item, const INLINE: usize> SmallVec<Item, INLINE, Global> {
         vec
     }
 
-    /// Constructs a new `SmallVec` on the stack from a buffer without copying
-    /// elements. Also sets the length. The user is responsible for ensuring
-    /// that `length <= INLINE`.
+    /// Constructs a `SmallVec` from an inline buffer without copying elements.
+    ///
+    /// The first `length` entries become the vector's contents. Any initialized
+    /// entries after `length` are not dropped by this method and must not be
+    /// treated as initialized vector elements.
     ///
     /// # Examples
     ///
@@ -264,16 +316,26 @@ impl<Item, const INLINE: usize> SmallVec<Item, INLINE, Global> {
     ///     std::mem::MaybeUninit
     /// };
     ///
-    /// let buf = [1, 2, 3, 4, 5, 0, 0, 0];
-    /// let sv = unsafe { SmallVec::inline_with_length_unchecked(buf.map(MaybeUninit::new), 5) };
+    /// let buf = [
+    ///     MaybeUninit::new(1),
+    ///     MaybeUninit::new(2),
+    ///     MaybeUninit::new(3),
+    ///     MaybeUninit::new(4),
+    ///     MaybeUninit::new(5),
+    ///     MaybeUninit::uninit(),
+    ///     MaybeUninit::uninit(),
+    ///     MaybeUninit::uninit()
+    /// ];
+    /// let sv = unsafe { SmallVec::inline_with_length_unchecked(buf, 5) };
     ///
     /// assert_eq!(&*sv, &[1, 2, 3, 4, 5]);
     /// ```
     ///
     /// # Safety
     ///
-    /// `length <= INLINE`, and all the elements in `buf[..length]` must be
-    /// initialized
+    /// `length <= INLINE`, and every element in `buf[..length]` must be
+    /// initialized. Every slot in `buf[length..]` must be uninitialized, since
+    /// this method does not drop values in that range.
     #[inline]
     pub const unsafe fn inline_with_length_unchecked(
         buf: [MaybeUninit<Item>; INLINE],
@@ -290,10 +352,16 @@ impl<Item, const INLINE: usize> SmallVec<Item, INLINE, Global> {
 
     #[inline(always)]
     #[deprecated(since = "2.0.0-beta.3", note = "use `From::<Vec<T>>::from` instead")]
+    /// Creates a `SmallVec` from a standard vector.
+    ///
+    /// This deprecated alias is equivalent to `SmallVec::from(vec)`.
     pub fn from_vec(vec: Vec<Item, Global>) -> Self { vec.into() }
 
     #[inline(always)]
     #[deprecated(since = "2.0.0-beta.3", note = "use `From::<&[Item]>::from` instead")]
+    /// Copies a slice into a `SmallVec`.
+    ///
+    /// This deprecated alias is equivalent to `SmallVec::from(slice)`.
     pub fn from_slice_copy(slice: &[Item]) -> Self
     where Item: Clone {
         Self::from(slice)
@@ -305,8 +373,8 @@ impl<Item, const INLINE: usize> SmallVec<Item, INLINE, Global> {
     /// the `LocatedLength` says which member of `RawSmallVec` is active.
     ///
     /// The parts own the elements and (if spilled) the heap buffer. Dropping
-    /// them leaks both; pass them to [`parts`](Self::parts) to get
-    /// a SmallVec back.
+    /// them leaks both; pass them to [`parts`](Self::parts) to get a `SmallVec`
+    /// back.
     #[inline(always)]
     #[must_use = "dropping the parts leaks the elements and the heap buffer"]
     #[cfg(feature = "internals")]
@@ -336,7 +404,7 @@ impl<Item, const INLINE: usize> SmallVec<Item, INLINE, Global> {
 impl<Item, const INLINE: usize, Heap: Allocator> SmallVec<Item, INLINE, Heap> {
     const IS_ZST: bool = size_of::<Item>() == 0;
 
-    /// Sets the length of a vector.
+    /// Sets the vector's length without changing its storage.
     ///
     /// This will explicitly set the size of the vector, without actually
     /// modifying its buffers, so it is up to the caller to ensure that the
@@ -344,13 +412,20 @@ impl<Item, const INLINE: usize, Heap: Allocator> SmallVec<Item, INLINE, Heap> {
     ///
     /// # Safety
     ///
-    /// `new_len <= self.capacity()` must be true, and all the elements in the
-    /// range `..new_len` must be initialized.
+    /// `new_len <= self.capacity()` and every element in `0..new_len` must be
+    /// initialized. When shortening the vector, the caller must arrange for
+    /// removed elements to be dropped or otherwise handled before calling this
+    /// method; when lengthening it, newly included elements must be initialized
+    /// first.
     #[inline(always)]
     pub unsafe fn set_len(&mut self, new_len: usize) {
         self.length = LocatedLength::new(new_len, self.length.is_spilled());
     }
 
+    /// Returns the inline capacity for this item type.
+    ///
+    /// For zero-sized `Item`, returns `usize::MAX`, because the vector can hold
+    /// that many items without allocating.
     #[inline]
     pub const fn inline_size() -> usize {
         if size_of::<Item>() == 0 {
@@ -360,22 +435,39 @@ impl<Item, const INLINE: usize, Heap: Allocator> SmallVec<Item, INLINE, Heap> {
         }
     }
 
+    /// Returns the number of initialized elements in the vector.
     #[inline(always)]
     pub const fn len(&self) -> usize { self.length.len() }
 
+    /// Returns `true` if the vector contains no elements.
     #[must_use]
     #[inline(always)]
     pub const fn is_empty(&self) -> bool { self.len() == 0 }
 
+    /// Returns the number of elements the vector can hold without reallocating.
+    ///
+    /// For zero-sized items, this is `usize::MAX`.
     #[inline(always)]
     pub const fn capacity(&self) -> usize {
         // SAFETY: the tag tells which member is active
         unsafe { self.raw.capacity(self.length.is_spilled()) }
     }
 
+    /// Returns whether the vector currently stores its elements in a heap
+    /// allocation.
     #[inline(always)]
     pub const fn spilled(&self) -> bool { self.length.is_spilled() }
 
+    /// Removes the elements in `range` and returns them as an iterator.
+    ///
+    /// The remaining elements are shifted when the iterator is dropped. Any
+    /// drained elements that have not been yielded are dropped then as well.
+    /// If the iterator is forgotten, the vector's length remains at the start
+    /// of `range`; the drained items and tail are then leaked.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `range` is out of bounds or its start exceeds its end.
     #[track_caller]
     #[inline]
     pub fn drain<R>(&mut self, range: R) -> Drain<'_, Item, INLINE, Heap>
@@ -517,6 +609,17 @@ impl<Item, const INLINE: usize, Heap: Allocator> SmallVec<Item, INLINE, Heap> {
         }
     }
 
+    /// Replaces the elements in `range` with items from `replacement` and
+    /// returns an iterator over the removed elements.
+    ///
+    /// Replacement items are inserted when the returned iterator is dropped.
+    /// Any removed items not yielded by then are dropped. If the splice is
+    /// forgotten, the vector's length remains at the start of `range` and its
+    /// removed items and tail are leaked.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `range` is out of bounds or its start exceeds its end.
     #[track_caller]
     #[inline]
     pub fn splice<Range: RangeBounds<usize>, Iterable: IntoIterator<Item = Item>>(
@@ -530,9 +633,15 @@ impl<Item, const INLINE: usize, Heap: Allocator> SmallVec<Item, INLINE, Heap> {
         }
     }
 
+    /// Appends `value` to the end of the vector.
+    ///
+    /// May allocate if the vector is at capacity.
     #[inline(always)]
     pub fn push(&mut self, value: Item) { _ = self.push_mut(value); }
 
+    /// Appends `value` and returns a mutable reference to the inserted element.
+    ///
+    /// May allocate if the vector is at capacity.
     #[inline]
     #[must_use]
     pub fn push_mut(&mut self, value: Item) -> &mut Item {
@@ -566,6 +675,7 @@ impl<Item, const INLINE: usize, Heap: Allocator> SmallVec<Item, INLINE, Heap> {
         unsafe { &mut *pointer }
     }
 
+    /// Removes and returns the last element, or `None` if the vector is empty.
     #[inline]
     pub fn pop(&mut self) -> Option<Item> {
         let length = self.len();
@@ -584,12 +694,21 @@ impl<Item, const INLINE: usize, Heap: Allocator> SmallVec<Item, INLINE, Heap> {
         Some(value)
     }
 
+    /// Removes and returns the last element if `predicate` accepts it.
+    ///
+    /// The predicate may mutate the element. If it returns `false`, the
+    /// possibly modified element remains at the end of the vector.
     #[inline]
     pub fn pop_if(&mut self, predicate: impl FnOnce(&mut Item) -> bool) -> Option<Item> {
         let last = self.last_mut()?;
         if predicate(last) { self.pop() } else { None }
     }
 
+    /// Moves all elements from `other` to the end of this vector, leaving
+    /// `other` empty.
+    ///
+    /// May allocate in this vector. The vectors may have different inline
+    /// capacities, but must use the same allocator type.
     #[inline]
     pub fn append<const M: usize>(&mut self, other: &mut SmallVec<Item, M, Heap>) {
         // can't overflow since both are smaller than isize::MAX and 2 *
@@ -610,6 +729,12 @@ impl<Item, const INLINE: usize, Heap: Allocator> SmallVec<Item, INLINE, Heap> {
         unsafe { self.length.add(other_len) }
     }
 
+    /// Sets the capacity to `new_capacity` when it can hold the current length.
+    ///
+    /// This may grow or shrink the heap allocation, or move the contents back
+    /// into inline storage. If `new_capacity` is smaller than the current
+    /// length, the vector is left unchanged. Panics or invokes the allocation
+    /// error handler if the requested capacity cannot be obtained.
     #[inline]
     #[track_caller]
     pub fn grow(&mut self, new_capacity: usize) {
@@ -618,6 +743,12 @@ impl<Item, const INLINE: usize, Heap: Allocator> SmallVec<Item, INLINE, Heap> {
         }
     }
 
+    /// Attempts to set the capacity to `new_capacity`.
+    ///
+    /// This may grow or shrink the heap allocation, or move the contents back
+    /// into inline storage. If `new_capacity` is smaller than the current
+    /// length, the vector is left unchanged. Returns an error if allocation or
+    /// capacity calculation fails.
     pub fn try_grow(&mut self, new_capacity: usize) -> Result<(), SmallVecError> {
         if Self::IS_ZST {
             return Ok(());
@@ -670,6 +801,11 @@ impl<Item, const INLINE: usize, Heap: Allocator> SmallVec<Item, INLINE, Heap> {
         }
     }
 
+    /// Reserves capacity for at least `additional` more elements.
+    ///
+    /// The capacity may grow geometrically and can exceed the requested
+    /// minimum. Panics or invokes the allocation error handler if allocation
+    /// or capacity calculation fails.
     #[inline]
     #[track_caller]
     pub fn reserve(&mut self, additional: usize) {
@@ -678,6 +814,10 @@ impl<Item, const INLINE: usize, Heap: Allocator> SmallVec<Item, INLINE, Heap> {
         }
     }
 
+    /// Attempts to reserve capacity for at least `additional` more elements.
+    ///
+    /// The capacity may grow geometrically and can exceed the requested
+    /// minimum. Returns an error if allocation or capacity calculation fails.
     #[inline]
     pub fn try_reserve(&mut self, additional: usize) -> Result<(), SmallVecError> {
         if additional > self.capacity() - self.len() {
@@ -699,6 +839,11 @@ impl<Item, const INLINE: usize, Heap: Allocator> SmallVec<Item, INLINE, Heap> {
         }
     }
 
+    /// Reserves capacity for at least `additional` more elements without
+    /// geometric over-allocation.
+    ///
+    /// Panics or invokes the allocation error handler if allocation or
+    /// capacity calculation fails.
     #[inline]
     #[track_caller]
     pub fn reserve_exact(&mut self, additional: usize) {
@@ -707,6 +852,10 @@ impl<Item, const INLINE: usize, Heap: Allocator> SmallVec<Item, INLINE, Heap> {
         }
     }
 
+    /// Attempts to reserve capacity for at least `additional` more elements
+    /// without geometric over-allocation.
+    ///
+    /// Returns an error if allocation or capacity calculation fails.
     #[inline]
     pub fn try_reserve_exact(&mut self, additional: usize) -> Result<(), SmallVecError> {
         if additional > self.capacity() - self.len() {
@@ -720,6 +869,11 @@ impl<Item, const INLINE: usize, Heap: Allocator> SmallVec<Item, INLINE, Heap> {
         }
     }
 
+    /// Shrinks the capacity as much as possible while retaining all elements.
+    ///
+    /// If the contents fit inline, the heap allocation is released. Otherwise,
+    /// a spilled vector's capacity is reduced to its length. Panics or invokes
+    /// the allocation error handler if the allocator cannot shrink the buffer.
     #[inline]
     pub fn shrink_to_fit(&mut self) {
         let (length, spilled) = self.length.parts();
@@ -758,6 +912,12 @@ impl<Item, const INLINE: usize, Heap: Allocator> SmallVec<Item, INLINE, Heap> {
         }
     }
 
+    /// Shrinks the capacity to at least `min_capacity` and at least the current
+    /// length.
+    ///
+    /// If the resulting contents fit inline, the heap allocation is released.
+    /// Panics or invokes the allocation error handler if shrinking the heap
+    /// allocation fails.
     #[inline]
     pub fn shrink_to(&mut self, min_capacity: usize) {
         let (length, spilled) = self.length.parts();
@@ -801,6 +961,9 @@ impl<Item, const INLINE: usize, Heap: Allocator> SmallVec<Item, INLINE, Heap> {
         }
     }
 
+    /// Shortens the vector to `length`, dropping any removed elements.
+    ///
+    /// Does nothing if `length` is greater than or equal to the current length.
     #[inline]
     pub fn truncate(&mut self, length: usize) {
         let old_len = self.len();
@@ -815,6 +978,13 @@ impl<Item, const INLINE: usize, Heap: Allocator> SmallVec<Item, INLINE, Heap> {
         }
     }
 
+    /// Removes the element at `index` and replaces it with the last element.
+    ///
+    /// The order of elements is not preserved.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `index >= len()`.
     #[inline]
     #[track_caller]
     pub fn swap_remove(&mut self, index: usize) -> Item {
@@ -843,6 +1013,7 @@ impl<Item, const INLINE: usize, Heap: Allocator> SmallVec<Item, INLINE, Heap> {
         }
     }
 
+    /// Removes all elements from the vector while retaining its capacity.
     #[inline]
     pub fn clear(&mut self) {
         // SAFETY: we set `length` to a smaller value
@@ -854,6 +1025,12 @@ impl<Item, const INLINE: usize, Heap: Allocator> SmallVec<Item, INLINE, Heap> {
         }
     }
 
+    /// Removes and returns the element at `index`, shifting later elements
+    /// down to preserve their order.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `index >= len()`.
     #[inline]
     #[track_caller]
     pub fn remove(&mut self, index: usize) -> Item {
@@ -881,10 +1058,23 @@ impl<Item, const INLINE: usize, Heap: Allocator> SmallVec<Item, INLINE, Heap> {
         }
     }
 
+    /// Inserts `value` at `index`, shifting later elements to the right.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `index > len()`.
     #[inline(always)]
     #[track_caller]
     pub fn insert(&mut self, index: usize, value: Item) { _ = self.insert_mut(index, value); }
 
+    /// Inserts `value` at `index` and returns a mutable reference to it.
+    ///
+    /// Elements at and after `index` are shifted to the right. May allocate if
+    /// the vector is at capacity.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `index > len()`.
     #[inline]
     #[must_use]
     #[track_caller]
@@ -941,6 +1131,9 @@ impl<Item, const INLINE: usize, Heap: Allocator> SmallVec<Item, INLINE, Heap> {
         note = "use `<SmallVec<Item, INLINE, Heap> as AsRef<[Item]>>::as_ref` instead"
     )]
     #[inline(always)]
+    /// Returns the vector contents as a slice.
+    ///
+    /// Deprecated alias for `AsRef<[Item]>::as_ref`.
     pub fn as_slice(&self) -> &[Item] { self.as_ref() }
 
     #[deprecated(
@@ -948,14 +1141,33 @@ impl<Item, const INLINE: usize, Heap: Allocator> SmallVec<Item, INLINE, Heap> {
         note = "use `<SmallVec<Item, INLINE, Heap> as AsMut<[Item]>>::as_mut` instead"
     )]
     #[inline(always)]
+    /// Returns the vector contents as a mutable slice.
+    ///
+    /// Deprecated alias for `AsMut<[Item]>::as_mut`.
     pub fn as_mut_slice(&mut self) -> &mut [Item] { self.as_mut() }
 
+    /// Returns a pointer to the vector's element buffer.
+    ///
+    /// The pointer is non-null and aligned, including for an empty vector. It
+    /// points to the initialized elements in `0..len()` while the vector is
+    /// alive and its allocation remains in place. It may be dangling when the
+    /// vector has no allocation. Callers must uphold the usual raw-pointer
+    /// aliasing rules when dereferencing it.
     #[inline(always)]
     pub const fn as_ptr(&self) -> *const Item {
         // SAFETY: the tag tells which member is active
         unsafe { self.raw.as_ptr(self.length.is_spilled()) }
     }
 
+    /// Returns a mutable pointer to the vector's element buffer.
+    ///
+    /// The pointer is non-null and aligned, including for an empty vector. It
+    /// is valid for accesses within the allocated capacity while the vector
+    /// remains alive and its allocation remains in place. Only the elements in
+    /// `0..len()` are initialized; use
+    /// [`spare_capacity_mut`](Self::spare_capacity_mut) to initialize
+    /// additional slots before increasing the length. Callers must uphold the
+    /// usual raw-pointer aliasing rules when dereferencing it.
     #[inline(always)]
     pub const fn as_mut_ptr(&mut self) -> *mut Item {
         // SAFETY: see above
@@ -964,10 +1176,16 @@ impl<Item, const INLINE: usize, Heap: Allocator> SmallVec<Item, INLINE, Heap> {
 
     #[inline(always)]
     #[deprecated(since = "2.0.0", note = "use `Into::<Vec<Item>>::into` instead")]
+    /// Converts the vector into a standard vector using the same allocator.
+    ///
+    /// Deprecated alias for `Vec::from` / `Into<Vec<_>>::into`.
     pub fn into_vec(self) -> Vec<Item, Heap> { self.into() }
 
     #[inline(always)]
     #[deprecated(since = "2.0.0", note = "use `Into::<Box<[Item]>>::into` instead")]
+    /// Converts the vector into a boxed slice using the same allocator.
+    ///
+    /// Deprecated alias for `Into<Box<[Item]>>::into`.
     pub fn into_boxed_slice(self) -> Box<[Item], Heap> { self.into() }
 
     #[inline]
@@ -975,6 +1193,10 @@ impl<Item, const INLINE: usize, Heap: Allocator> SmallVec<Item, INLINE, Heap> {
         since = "2.0.0-alpha.13",
         note = "use `TryInto::<[Item; INLINE]>::try_into` instead"
     )]
+    /// Converts to an array if the vector contains exactly `INLINE` elements.
+    ///
+    /// Returns the original vector if its length differs from `INLINE`.
+    /// Deprecated alias for `TryInto<[Item; INLINE]>::try_into`.
     pub fn into_inner(self) -> Result<[Item; INLINE], Self> {
         if self.len() != INLINE {
             Err(self)
@@ -993,9 +1215,17 @@ impl<Item, const INLINE: usize, Heap: Allocator> SmallVec<Item, INLINE, Heap> {
         }
     }
 
+    /// Retains only the elements for which `f` returns `true`.
+    ///
+    /// The predicate receives shared references and is called in order.
     #[inline(always)]
     pub fn retain<F: FnMut(&Item) -> bool>(&mut self, mut f: F) { self.retain_mut(|elem| f(elem)) }
 
+    /// Retains only the elements for which `f` returns `true`.
+    ///
+    /// The predicate receives mutable references and is called in order. If it
+    /// panics, the vector remains valid and elements already rejected by the
+    /// predicate are removed.
     #[inline]
     pub fn retain_mut<F: FnMut(&mut Item) -> bool>(&mut self, mut f: F) {
         let original_len = self.len();
@@ -1062,12 +1292,17 @@ impl<Item, const INLINE: usize, Heap: Allocator> SmallVec<Item, INLINE, Heap> {
         _ = ManuallyDrop::new(g);
     }
 
+    /// Removes consecutive duplicate elements, keeping the first of each run.
     #[inline(always)]
     pub fn dedup(&mut self)
     where Item: PartialEq {
         self.dedup_by(|a, b| a == b);
     }
 
+    /// Removes consecutive elements with equal keys, keeping the first of each
+    /// run.
+    ///
+    /// The key function may mutate each element it receives.
     #[inline(always)]
     pub fn dedup_by_key<F, K>(&mut self, mut key: F)
     where
@@ -1077,6 +1312,11 @@ impl<Item, const INLINE: usize, Heap: Allocator> SmallVec<Item, INLINE, Heap> {
         self.dedup_by(|a, b| key(a) == key(b));
     }
 
+    /// Removes consecutive elements for which `same_bucket` returns `true`,
+    /// keeping the first element in each run.
+    ///
+    /// The closure receives the later element first and the previous retained
+    /// element second. It may mutate both elements.
     #[inline]
     pub fn dedup_by<F>(&mut self, mut same_bucket: F)
     where F: FnMut(&mut Item, &mut Item) -> bool {
@@ -1107,6 +1347,10 @@ impl<Item, const INLINE: usize, Heap: Allocator> SmallVec<Item, INLINE, Heap> {
         self.truncate(w);
     }
 
+    /// Resizes the vector to `new_len`, using `f` to create each new element.
+    ///
+    /// If shrinking, removed elements are dropped. If growing, `f` is called
+    /// once per new element and the vector may allocate.
     #[inline]
     pub fn resize_with<F>(&mut self, new_len: usize, f: F)
     where F: FnMut() -> Item {
@@ -1118,6 +1362,11 @@ impl<Item, const INLINE: usize, Heap: Allocator> SmallVec<Item, INLINE, Heap> {
         }
     }
 
+    /// Leaks a spilled vector and returns its contents as a mutable slice.
+    ///
+    /// The allocation and its elements are intentionally never freed. This
+    /// operation panics if the vector is still inline, since returning a slice
+    /// into the consumed stack value would be invalid.
     #[track_caller]
     #[inline]
     pub fn leak<'valid>(self) -> &'valid mut [Item]
@@ -1138,6 +1387,11 @@ impl<Item, const INLINE: usize, Heap: Allocator> SmallVec<Item, INLINE, Heap> {
     /// The returned slice can be used to fill the vector with data (e.g. by
     /// reading from a file) before marking the data as initialized using the
     /// [`set_len`](Self::set_len) method.
+    /// Returns the uninitialized portion of the vector's allocated storage.
+    ///
+    /// Write values into this slice, then use [`set_len`](Self::set_len) to
+    /// include the initialized prefix in the vector. The slice begins at the
+    /// current length and extends to `capacity()`.
     #[inline]
     pub fn spare_capacity_mut(&mut self) -> &mut [MaybeUninit<Item>] {
         let (length, spilled) = self.length.parts();
@@ -1151,6 +1405,9 @@ impl<Item, const INLINE: usize, Heap: Allocator> SmallVec<Item, INLINE, Heap> {
     }
 
     #[inline]
+    /// Appends a copy of every element in `other` to the vector.
+    ///
+    /// May allocate if the current capacity is insufficient.
     #[track_caller]
     pub fn extend_from_slice_copy(&mut self, other: &[Item])
     where Item: Copy {
@@ -1169,6 +1426,15 @@ impl<Item, const INLINE: usize, Heap: Allocator> SmallVec<Item, INLINE, Heap> {
         }
     }
 
+    /// Appends a copy of the selected range of this vector to its end.
+    ///
+    /// The source range is interpreted against the vector's length before any
+    /// elements are appended. May allocate if the current capacity is
+    /// insufficient.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `source` is out of bounds or its start exceeds its end.
     #[track_caller]
     #[inline]
     pub fn extend_from_within_copy<R>(&mut self, source: R)
@@ -1195,6 +1461,12 @@ impl<Item, const INLINE: usize, Heap: Allocator> SmallVec<Item, INLINE, Heap> {
         }
     }
 
+    /// Inserts copies of `other` at `index`, shifting existing elements to the
+    /// right.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `index > len()`.
     #[track_caller]
     #[inline]
     pub fn insert_from_slice_copy(&mut self, index: usize, other: &[Item])
@@ -1218,6 +1490,7 @@ impl<Item, const INLINE: usize, Heap: Allocator> SmallVec<Item, INLINE, Heap> {
         }
     }
 
+    /// Creates an empty vector that uses `allocator` if it spills.
     #[inline]
     pub const fn new_in(allocator: Heap) -> SmallVec<Item, INLINE, Heap> {
         Self {
@@ -1227,6 +1500,11 @@ impl<Item, const INLINE: usize, Heap: Allocator> SmallVec<Item, INLINE, Heap> {
         }
     }
 
+    /// Tries to create a vector with at least `capacity` slots using
+    /// `allocator` for heap storage.
+    ///
+    /// Capacity up to `INLINE` is provided inline without allocating. Returns
+    /// an error if the requested capacity cannot be represented or allocated.
     pub fn try_with_capacity_in(capacity: usize, allocator: Heap) -> Result<Self, SmallVecError> {
         let mut this = Self::new_in(allocator);
         if capacity > Self::inline_size() && !Self::IS_ZST {
@@ -1242,6 +1520,11 @@ impl<Item, const INLINE: usize, Heap: Allocator> SmallVec<Item, INLINE, Heap> {
         Ok(this)
     }
 
+    /// Creates a vector with at least `capacity` slots using `allocator` for
+    /// heap storage.
+    ///
+    /// Capacity up to `INLINE` is provided inline. Panics or invokes the
+    /// allocation error handler if the requested capacity cannot be obtained.
     #[track_caller]
     #[inline]
     pub fn with_capacity_in(capacity: usize, allocator: Heap) -> Self {
@@ -1255,12 +1538,19 @@ impl<Item, const INLINE: usize, Heap: Allocator> SmallVec<Item, INLINE, Heap> {
     #[must_use = "dropping the parts leaks the elements and the heap buffer"]
     #[cfg(feature = "internals")]
     #[deprecated(since = "2.0.0-beta.4", note = "")]
+    /// Decomposes the vector into its representation and allocator.
+    ///
+    /// Deprecated low-level API. Dropping the returned parts leaks the
+    /// elements and any heap allocation; reconstruct them with
+    /// [`parts_in`](Self::parts_in).
     pub fn into_parts_with_allocator(
         self
     ) -> (LocatedLength<Item>, RawSmallVec<Item, INLINE>, Heap) {
         self.into()
     }
 
+    /// Rebuilds a vector from raw parts and its allocator.
+    ///
     /// # Safety
     ///
     /// Same contract as [`SmallVec::parts`], except that a heap buffer
@@ -1281,6 +1571,11 @@ impl<Item, const INLINE: usize, Heap: Allocator> SmallVec<Item, INLINE, Heap> {
 }
 
 impl<Item: Clone, const INLINE: usize, Heap: Allocator> SmallVec<Item, INLINE, Heap> {
+    /// Resizes the vector to `length`, cloning `value` to create new elements.
+    ///
+    /// If shrinking, removed elements are dropped. If growing, `value` is
+    /// cloned for all but the final new slot, which takes ownership of `value`.
+    /// The vector may allocate when it grows.
     #[inline]
     pub fn resize(&mut self, length: usize, value: Item) {
         let old_len = self.len();
@@ -1293,8 +1588,20 @@ impl<Item: Clone, const INLINE: usize, Heap: Allocator> SmallVec<Item, INLINE, H
 
     #[inline(always)]
     #[deprecated(since = "2.0.0-beta.3", note = "use `Extend::<&Item>::extend` instead")]
+    /// Appends a copy of each item in `other`.
+    ///
+    /// Deprecated alias for extending from `other.iter()`.
     pub fn extend_from_slice(&mut self, other: &[Item]) { self.extend(other.iter()) }
 
+    /// Appends clones of the selected range of this vector to its end.
+    ///
+    /// The source range is interpreted against the vector's length before any
+    /// elements are appended. May allocate if the current capacity is
+    /// insufficient.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `source` is out of bounds or its start exceeds its end.
     #[track_caller]
     #[inline]
     pub fn extend_from_within<R>(&mut self, source: R)
@@ -1314,10 +1621,10 @@ impl<Item: Clone, const INLINE: usize, Heap: Allocator> SmallVec<Item, INLINE, H
 impl<Item, const INLINE: usize, Heap: Allocator + Clone> SmallVec<Item, INLINE, Heap> {
     /// Splits the collection into two at the given index.
     ///
-    /// Returns a newly allocated vector containing the elements in the range
-    /// `[at, length)`. After the call, the original vector will be left
-    /// containing the elements `[0, at)` with its previous capacity
-    /// unchanged.
+    /// Returns a new vector containing the elements in the range `[at,
+    /// length)`. The allocator is cloned for the returned vector. After the
+    /// call, the original vector contains the elements `[0, at)` with its
+    /// previous capacity unchanged.
     ///
     /// - If you want to take ownership of the entire contents and capacity of
     ///   the vector, see [`core::mem::take`] or [`core::mem::replace`].
@@ -1713,6 +2020,9 @@ impl<const INLINE: usize, Heap: Allocator> Write for SmallVec<u8, INLINE, Heap> 
 }
 
 #[cfg(feature = "bytes")]
+// SAFETY: `chunk_mut` exposes only uninitialized capacity, `advance_mut` checks
+// that the caller does not advance past the allocation, and length changes
+// follow the `BufMut` contract that the advanced bytes have been initialized.
 unsafe impl<const INLINE: usize, Heap: Allocator> BufMut for SmallVec<u8, INLINE, Heap> {
     #[inline(always)]
     fn remaining_mut(&self) -> usize {

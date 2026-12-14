@@ -11,6 +11,8 @@ use {
 };
 
 #[cfg_attr(docsrs, doc(cfg(feature = "zerocopy")))]
+// SAFETY: this implementation accepts no arbitrary byte representation;
+// `is_safe` always returns false, leaving zero initialization to `FromZeros`.
 unsafe impl<Item, const INLINE: usize> TryFromBytes for SmallVec<Item, INLINE, Global> {
     #[inline(always)]
     fn only_derive_is_allowed_to_implement_this_trait() {}
@@ -25,6 +27,8 @@ unsafe impl<Item, const INLINE: usize> TryFromBytes for SmallVec<Item, INLINE, G
 }
 
 #[cfg_attr(docsrs, doc(cfg(feature = "zerocopy")))]
+// SAFETY: `zero` replaces the vector with a valid empty inline value and drops
+// its previous contents before clearing the inline storage bytes.
 unsafe impl<Item, const INLINE: usize> FromZeros for SmallVec<Item, INLINE, Global> {
     #[inline(always)]
     fn only_derive_is_allowed_to_implement_this_trait() {}
@@ -44,6 +48,8 @@ unsafe impl<Item, const INLINE: usize> FromZeros for SmallVec<Item, INLINE, Glob
 
 // Items may be stored inline, so `Item` must be `Immutable` too.
 #[cfg_attr(docsrs, doc(cfg(feature = "zerocopy")))]
+// SAFETY: all non-`Item` fields are immutable metadata or `Global`, and the
+// inline buffer contains `Item` values only when `Item: Immutable`.
 unsafe impl<Item: Immutable, const INLINE: usize> Immutable for SmallVec<Item, INLINE, Global> {
     #[inline(always)]
     fn only_derive_is_allowed_to_implement_this_trait() {}

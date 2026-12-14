@@ -24,6 +24,11 @@ use {
 ///
 /// Returned from [`SmallVec::extract_if`][1].
 ///
+/// Each call to `next` inspects elements in the selected range. If the
+/// iterator is dropped early, all unvisited elements are retained in the
+/// vector. Forgetting the iterator leaves the vector with length zero, so its
+/// elements are leaked.
+///
 /// [1]: struct.SmallVec.html#method.extract_if
 pub struct ExtractIf<'valid, Item, const INLINE: usize, F, Heap: Allocator = Global>
 where F: FnMut(&mut Item) -> bool
