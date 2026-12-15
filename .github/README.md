@@ -1,14 +1,5 @@
 # Contributing to rust-smallvec
 
-> [!WARNING]
-> AI contributions are not allowed in any [**@smallvec**](https://github.com/smallvec)
-> repository. Please read the
-> [AI contributions policy](https://book.servo.org/contributing/getting-started.html#ai-contributions)
-> before contributing.
->
-> This includes vibe coding, AI modifying code, and LLM-generated speech for
-> GitHub.
-
 This branch contains the code for SmallVec v2, which is on pre-release.
 
 Visit the [wiki](https://github.com/smallvec/smallvec/wiki) for more
