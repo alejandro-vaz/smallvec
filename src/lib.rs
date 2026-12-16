@@ -2711,6 +2711,25 @@ use bincode::{
     }
 };
 
+/// Most items accepted when decoding a `SmallVec` of a zero-sized item type.
+///
+/// A zero-sized item takes no memory and `claim_container_read` charges
+/// nothing for it, so neither the allocator nor the decoder limit bounds an
+/// untrusted length prefix, and decoding would loop `len` times (up to
+/// `u64::MAX`). Anything above this is rejected instead.
+#[cfg(feature = "impl_bincode")]
+const BINCODE_MAX_ZST_ITEMS: usize = 1 << 24;
+
+/// Rejects a length prefix that is too large for zero-sized items of type `T`.
+#[cfg(feature = "impl_bincode")]
+fn bincode_check_zst_len<T>(len: usize) -> Result<(), DecodeError> {
+    if core::mem::size_of::<T>() == 0 && len > BINCODE_MAX_ZST_ITEMS {
+        Err(DecodeError::LimitExceeded)
+    } else {
+        Ok(())
+    }
+}
+
 #[cfg(feature = "impl_bincode")]
 impl<A, Context> Decode<Context> for SmallVec<A>
 where
@@ -2724,6 +2743,7 @@ where
             .try_into()
             .map_err(|_| DecodeError::OutsideUsizeRange(len))?;
         decoder.claim_container_read::<A::Item>(len)?;
+        bincode_check_zst_len::<A::Item>(len)?;
 
         let mut vec = SmallVec::with_capacity(len);
         if unty::type_equal::<A::Item, u8>() {
@@ -2767,6 +2787,7 @@ where
             .try_into()
             .map_err(|_| DecodeError::OutsideUsizeRange(len))?;
         decoder.claim_container_read::<A::Item>(len)?;
+        bincode_check_zst_len::<A::Item>(len)?;
 
         let mut vec = SmallVec::with_capacity(len);
         if unty::type_equal::<A::Item, u8>() {
