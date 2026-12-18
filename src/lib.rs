@@ -444,26 +444,55 @@ impl<'a, T: Array> FusedIterator for Drain<'a, T> {}
 
 impl<'a, T: 'a + Array> Drop for Drain<'a, T> {
     fn drop(&mut self) {
-        self.for_each(drop);
+        struct TailDropGuard<A: Array> {
+            vec: NonNull<SmallVec<A>>,
+            tail_start: usize,
+            tail_len: usize
+        }
 
-        if self.tail_len > 0 {
-            unsafe {
-                let source_vec = self.vec.as_mut();
+        impl<A: Array> Drop for TailDropGuard<A> {
+            fn drop(&mut self) {
+                if self.tail_len > 0 {
+                    // SAFETY: `vec` points to the SmallVec borrowed by Drain,
+                    // and the tail elements have not been moved or dropped.
+                    unsafe {
+                        let source_vec = self.vec.as_mut();
 
-                // memmove back untouched tail, update to new length
-                let start = source_vec.len();
-                let tail = self.tail_start;
-                if tail != start {
-                    // as_mut_ptr creates a &mut, invalidating other pointers.
-                    // This pattern avoids calling it with a pointer already
-                    // present.
-                    let ptr = source_vec.as_mut_ptr();
-                    let src = ptr.add(tail);
-                    let dst = ptr.add(start);
-                    ptr::copy(src, dst, self.tail_len);
+                        // memmove back untouched tail, update to new length
+                        let start = source_vec.len();
+                        let tail = self.tail_start;
+                        if tail != start {
+                            // as_mut_ptr creates a &mut, invalidating other pointers.
+                            // This pattern avoids calling it with a pointer already
+                            // present.
+                            let ptr = source_vec.as_mut_ptr();
+                            let src = ptr.add(tail);
+                            let dst = ptr.add(start);
+                            ptr::copy(src, dst, self.tail_len);
+                        }
+                        source_vec.set_len(start + self.tail_len);
+                    }
                 }
-                source_vec.set_len(start + self.tail_len);
             }
+        }
+
+        let _guard = TailDropGuard {
+            vec: self.vec,
+            tail_start: self.tail_start,
+            tail_len: self.tail_len
+        };
+
+        let remaining = self.iter.as_slice();
+        let remaining_ptr = remaining.as_ptr() as *mut T::Item;
+        let remaining_len = remaining.len();
+        // Do not keep the iterator's pointer to the drained range while the
+        // tail is moved back, including when an element's destructor panics.
+        self.iter = [].iter();
+
+        // SAFETY: the remaining iterator range contains initialized elements
+        // owned by Drain and excluded from the vector's length.
+        unsafe {
+            ptr::drop_in_place(slice::from_raw_parts_mut(remaining_ptr, remaining_len));
         }
     }
 }
@@ -1013,6 +1042,7 @@ impl<A: Array> SmallVec<A> {
     ///
     /// assert_eq!(&*small_vec, &[1, 2, 3, 4, 5]);
     /// ```
+    /// Any elements in `buf` after `len` are forgotten and will not be dropped.
     #[inline]
     pub fn from_buf_and_len(buf: A, len: usize) -> SmallVec<A> {
         assert!(len <= A::size());
@@ -1035,6 +1065,8 @@ impl<A: Array> SmallVec<A> {
     ///
     /// assert_eq!(&*small_vec, &[1, 2, 3, 4, 5]);
     /// ```
+    /// Any initialized elements in `buf` after `len` are forgotten and will not
+    /// be dropped.
     #[inline]
     pub unsafe fn from_buf_and_len_unchecked(buf: MaybeUninit<A>, len: usize) -> SmallVec<A> {
         SmallVec {
@@ -2453,7 +2485,9 @@ where A::Item: Clone
 }
 
 impl<A: Array> Drop for IntoIter<A> {
-    fn drop(&mut self) { for _ in self {} }
+    fn drop(&mut self) {
+        unsafe { ptr::drop_in_place(self.as_mut_slice()) }
+    }
 }
 
 impl<A: Array> Iterator for IntoIter<A> {
@@ -2619,6 +2653,9 @@ impl<T, const N: usize> SmallVec<[T; N]> {
     /// This is a `const` version of [`SmallVec::from_buf_and_len_unchecked`]
     /// that is enabled by the feature `const_new`, with the limitation that it
     /// only works for arrays.
+    ///
+    /// Any elements in `items` after `len` are forgotten and will not be
+    /// dropped.
     #[cfg_attr(docsrs, doc(cfg(feature = "const_new")))]
     #[inline]
     pub const unsafe fn from_const_with_len_unchecked(items: [T; N], len: usize) -> Self {
