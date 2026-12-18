@@ -481,14 +481,9 @@ impl<'a, T: 'a + Array> Drop for Drain<'a, T> {
         let remaining_start = if remaining_len == 0 || mem::size_of::<T::Item>() == 0 {
             0
         } else {
-            // SAFETY: the iterator range and vector base point into the same
-            // backing allocation, and the remaining range is within it
-            unsafe {
-                self.iter
-                    .as_slice()
-                    .as_ptr()
-                    .offset_from(self.vec.as_ref().as_ptr()) as usize
-            }
+            (self.iter.as_slice().as_ptr() as usize
+                - unsafe { self.vec.as_ref().as_ptr() } as usize)
+                / mem::size_of::<T::Item>()
         };
         self.iter = [].iter();
 
