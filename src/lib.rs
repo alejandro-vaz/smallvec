@@ -497,9 +497,10 @@ impl<'a, T: 'a + Array> Drop for Drain<'a, T> {
             // initialized range still owned by Drain and excluded from the
             // vector's length
             unsafe {
-                let source_vec = self.vec.as_mut();
-                let remaining_ptr = source_vec.as_mut_ptr().add(remaining_start);
-                ptr::drop_in_place(slice::from_raw_parts_mut(remaining_ptr, remaining_len));
+                ptr::drop_in_place(slice::from_raw_parts_mut(
+                    self.vec.as_mut().as_mut_ptr().add(remaining_start),
+                    remaining_len
+                ));
             }
         }
     }
