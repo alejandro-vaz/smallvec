@@ -198,7 +198,7 @@ impl<Item: Clone, const INLINE: usize, Heap: Allocator + Clone> Clone
             allocator: self.allocator.clone()
         };
 
-        vec.extend(self.as_ref());
+        vec.extend_from_slice_cloned(self.as_ref());
 
         vec.into_iter()
     }

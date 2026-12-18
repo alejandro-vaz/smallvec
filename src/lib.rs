@@ -1591,7 +1591,7 @@ impl<Item: Clone, const INLINE: usize, Heap: Allocator> SmallVec<Item, INLINE, H
     /// Appends a copy of each item in `other`.
     ///
     /// Deprecated alias for extending from `other.iter()`.
-    pub fn extend_from_slice(&mut self, other: &[Item]) { self.extend(other.iter()) }
+    pub fn extend_from_slice(&mut self, other: &[Item]) { self.extend_from_slice_cloned(other) }
 
     /// Appends clones of the selected range of this vector to its end.
     ///
@@ -1852,6 +1852,33 @@ impl<Item, const INLINE: usize, Heap: Allocator> SmallVec<Item, INLINE, Heap> {
         }
     }
 
+    /// Appends clones of every element of `source`, reserving once up front.
+    ///
+    /// The loop has a simple counted shape, so for `Copy`-like items the
+    /// optimizer turns it into a single `memcpy`.
+    fn extend_from_slice_cloned(&mut self, source: &[Item])
+    where Item: Clone {
+        let count = source.len();
+        if count == 0 {
+            return;
+        }
+        self.reserve(count);
+        // SAFETY: `reserve` guarantees room for `count` more elements.
+        unsafe {
+            let destination = self.as_mut_ptr().add(self.len());
+            let mut guard = DropGuard {
+                pointer: destination,
+                length: 0
+            };
+            for i in 0..count {
+                destination.add(i).write(source.get_unchecked(i).clone());
+                guard.length += 1;
+            }
+            _ = ManuallyDrop::new(guard);
+            self.length.add(count);
+        }
+    }
+
     fn clone_from_fallback(&mut self, source: &[Item])
     where Item: Clone {
         // Inspired from `impl Clone for Vec`.
@@ -1865,7 +1892,7 @@ impl<Item, const INLINE: usize, Heap: Allocator> SmallVec<Item, INLINE, Heap> {
 
         // Reuse the contained values' allocations/resources.
         self.clone_from_slice(init);
-        self.extend(tail.iter().cloned());
+        self.extend_from_slice_cloned(tail);
     }
 }
 
@@ -1880,7 +1907,7 @@ impl<Item: Clone, const INLINE: usize, Heap: Allocator + Clone> Clone
             allocator: self.allocator.clone()
         };
 
-        vec.extend(self);
+        vec.extend_from_slice_cloned(self.as_ref());
 
         vec
     }
