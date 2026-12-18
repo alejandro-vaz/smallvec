@@ -444,42 +444,37 @@ impl<'a, T: Array> FusedIterator for Drain<'a, T> {}
 
 impl<'a, T: 'a + Array> Drop for Drain<'a, T> {
     fn drop(&mut self) {
-        struct TailDropGuard<A: Array> {
+        struct Guard<A: Array> {
             vec: NonNull<SmallVec<A>>,
-            tail_start: usize,
-            tail_len: usize
+            start: usize,
+            length: usize
         }
 
-        impl<A: Array> Drop for TailDropGuard<A> {
+        impl<A: Array> Drop for Guard<A> {
             fn drop(&mut self) {
-                if self.tail_len > 0 {
+                if self.length > 0 {
                     // SAFETY: `vec` points to the SmallVec borrowed by Drain,
                     // and the tail elements have not been moved or dropped.
                     unsafe {
                         let source_vec = self.vec.as_mut();
-
-                        // memmove back untouched tail, update to new length
                         let start = source_vec.len();
-                        let tail = self.tail_start;
+                        let tail = self.start;
                         if tail != start {
-                            // as_mut_ptr creates a &mut, invalidating other pointers.
-                            // This pattern avoids calling it with a pointer already
-                            // present.
                             let ptr = source_vec.as_mut_ptr();
                             let src = ptr.add(tail);
                             let dst = ptr.add(start);
-                            ptr::copy(src, dst, self.tail_len);
+                            ptr::copy(src, dst, self.length);
                         }
-                        source_vec.set_len(start + self.tail_len);
+                        source_vec.set_len(start + self.length);
                     }
                 }
             }
         }
 
-        let _guard = TailDropGuard {
+        let _guard = Guard {
             vec: self.vec,
-            tail_start: self.tail_start,
-            tail_len: self.tail_len
+            start: self.tail_start,
+            length: self.tail_len
         };
 
         let remaining = self.iter.as_slice();
