@@ -477,17 +477,30 @@ impl<'a, T: 'a + Array> Drop for Drain<'a, T> {
             length: self.tail_len
         };
 
-        let remaining = self.iter.as_slice();
-        let remaining_ptr = remaining.as_ptr() as *mut T::Item;
-        let remaining_len = remaining.len();
-        // Do not keep the iterator's pointer to the drained range while the
-        // tail is moved back, including when an element's destructor panics.
+        let remaining_len = self.iter.len();
+        let remaining_start = if remaining_len == 0 || mem::size_of::<T::Item>() == 0 {
+            0
+        } else {
+            // SAFETY: the iterator range and vector base point into the same
+            // backing allocation, and the remaining range is within it
+            unsafe {
+                self.iter
+                    .as_slice()
+                    .as_ptr()
+                    .offset_from(self.vec.as_ref().as_ptr()) as usize
+            }
+        };
         self.iter = [].iter();
 
-        // SAFETY: the remaining iterator range contains initialized elements
-        // owned by Drain and excluded from the vector's length.
-        unsafe {
-            ptr::drop_in_place(slice::from_raw_parts_mut(remaining_ptr, remaining_len));
+        if remaining_len > 0 {
+            // SAFETY: `remaining_start..remaining_start + remaining_len` is the
+            // initialized range still owned by Drain and excluded from the
+            // vector's length
+            unsafe {
+                let source_vec = self.vec.as_mut();
+                let remaining_ptr = source_vec.as_mut_ptr().add(remaining_start);
+                ptr::drop_in_place(slice::from_raw_parts_mut(remaining_ptr, remaining_len));
+            }
         }
     }
 }
