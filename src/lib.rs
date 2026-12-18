@@ -2480,9 +2480,7 @@ where A::Item: Clone
 }
 
 impl<A: Array> Drop for IntoIter<A> {
-    fn drop(&mut self) {
-        unsafe { ptr::drop_in_place(self.as_mut_slice()) }
-    }
+    fn drop(&mut self) { unsafe { ptr::drop_in_place(self.as_mut_slice()) } }
 }
 
 impl<A: Array> Iterator for IntoIter<A> {
