@@ -40,6 +40,7 @@ fn encode<T: bincode::Encode>(value: &T, max: usize) -> Vec<u8> {
 }
 
 #[test]
+#[cfg(not(miri))]
 fn huge_length_without_payload_is_an_error_not_a_panic() {
     let cfg = bincode::config::standard();
     assert!(bincode::decode_from_slice::<SmallVec<[u8; 16]>, _>(&U64_MAX_LEN, cfg).is_err());
