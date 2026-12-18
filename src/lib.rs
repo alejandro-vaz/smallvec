@@ -645,14 +645,19 @@ impl<Item, const INLINE: usize, Heap: Allocator> SmallVec<Item, INLINE, Heap> {
     #[inline]
     #[must_use]
     pub fn push_mut(&mut self, value: Item) -> &mut Item {
-        let length = self.len();
-        if length == self.capacity() {
-            self.reserve(1);
-        }
+        let (length, spilled) = self.length.parts();
+        // SAFETY: the tag tells which member is active
+        let base = if length == unsafe { self.raw.capacity(spilled) } {
+            self.grow_one();
+            self.as_mut_ptr()
+        } else {
+            // SAFETY: the tag did not change on this path
+            unsafe { self.raw.as_mut_ptr(spilled) }
+        };
 
         // SAFETY: `length < capacity` after the reserve,
         //         so the offset stays in bounds of the allocation.
-        let pointer = unsafe { self.as_mut_ptr().add(length) };
+        let pointer = unsafe { base.add(length) };
         // SAFETY: we allocated enough space in case it wasn't enough, so the
         // address is valid for writes.
         unsafe { pointer.write(value) };
@@ -809,10 +814,26 @@ impl<Item, const INLINE: usize, Heap: Allocator> SmallVec<Item, INLINE, Heap> {
     #[inline]
     #[track_caller]
     pub fn reserve(&mut self, additional: usize) {
-        if let Err(error) = self.try_reserve(additional) {
+        if additional > self.capacity() - self.len() {
+            self.reserve_slow(additional);
+        }
+    }
+
+    /// Out-of-line slow path of [`reserve`](Self::reserve).
+    #[cold]
+    #[inline(never)]
+    #[track_caller]
+    fn reserve_slow(&mut self, additional: usize) {
+        if let Err(error) = self.try_reserve_impl(additional) {
             error.handle()
         }
     }
+
+    /// Out-of-line growth of the vector by one slot, used by `push`.
+    #[cold]
+    #[inline(never)]
+    #[track_caller]
+    fn grow_one(&mut self) { self.reserve_slow(1); }
 
     /// Attempts to reserve capacity for at least `additional` more elements.
     ///
@@ -821,22 +842,33 @@ impl<Item, const INLINE: usize, Heap: Allocator> SmallVec<Item, INLINE, Heap> {
     #[inline]
     pub fn try_reserve(&mut self, additional: usize) -> Result<(), SmallVecError> {
         if additional > self.capacity() - self.len() {
-            let required = self
-                .len()
-                .checked_add(additional)
-                .ok_or(SmallVecError::CapacityOverflow)?;
-
-            let double_capacity = self.capacity().saturating_mul(2);
-
-            let new_capacity = required
-                .max(double_capacity)
-                .checked_next_power_of_two()
-                .ok_or(SmallVecError::CapacityOverflow)?;
-
-            self.try_grow(new_capacity)
+            self.try_reserve_cold(additional)
         } else {
             Ok(())
         }
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn try_reserve_cold(&mut self, additional: usize) -> Result<(), SmallVecError> {
+        self.try_reserve_impl(additional)
+    }
+
+    #[inline(always)]
+    fn try_reserve_impl(&mut self, additional: usize) -> Result<(), SmallVecError> {
+        let required = self
+            .len()
+            .checked_add(additional)
+            .ok_or(SmallVecError::CapacityOverflow)?;
+
+        let double_capacity = self.capacity().saturating_mul(2);
+
+        let new_capacity = required
+            .max(double_capacity)
+            .checked_next_power_of_two()
+            .ok_or(SmallVecError::CapacityOverflow)?;
+
+        self.try_grow(new_capacity)
     }
 
     /// Reserves capacity for at least `additional` more elements without
