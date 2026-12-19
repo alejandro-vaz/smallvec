@@ -456,7 +456,8 @@ impl<'a, T: 'a + Array> Drop for Drain<'a, T> {
                     // SAFETY: `vec` points to the SmallVec borrowed by Drain,
                     // and the tail elements have not been moved or dropped.
                     unsafe {
-                        // as_mut_ptr creates a &mut, invalidating other pointers.
+                        // as_mut_ptr creates a &mut, invalidating other
+                        // pointers.
                         let source_vec = self.vec.as_mut();
                         let start = source_vec.len();
                         let tail = self.start;

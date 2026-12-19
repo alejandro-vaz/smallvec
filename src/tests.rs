@@ -14,7 +14,10 @@ use {
     std::{
         cell::Cell,
         iter::FromIterator,
-        panic::{catch_unwind, AssertUnwindSafe},
+        panic::{
+            AssertUnwindSafe,
+            catch_unwind
+        },
         usize
     }
 };
@@ -200,7 +203,10 @@ fn check_panicking_drain<A: crate::Array<Item = PanickingDropItem>>(
     let result = catch_unwind(AssertUnwindSafe(|| drop(vec.drain(0..3))));
     assert!(result.is_err());
     assert_eq!(drops.get(), 3);
-    assert_eq!(vec.iter().map(|item| item.value).collect::<Vec<_>>(), &[3, 4]);
+    assert_eq!(
+        vec.iter().map(|item| item.value).collect::<Vec<_>>(),
+        &[3, 4]
+    );
 
     drop(vec);
     assert_eq!(drops.get(), 5);
