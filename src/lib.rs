@@ -105,10 +105,6 @@ use {
             Hash,
             Hasher
         },
-        iter::{
-            repeat_n,
-            repeat_with
-        },
         mem::{
             ManuallyDrop,
             MaybeUninit
@@ -135,7 +131,8 @@ use {
     guards::{
         deallocate::DeallocateGuard,
         drop::DropGuard,
-        retain::RetainGuard
+        retain::RetainGuard,
+        setlen::SetLenOnDrop
     },
     newrange::NewRange
 };
@@ -1388,7 +1385,20 @@ impl<Item, const INLINE: usize, Heap: Allocator> SmallVec<Item, INLINE, Heap> {
     where F: FnMut() -> Item {
         let old_len = self.len();
         if old_len < new_len {
-            self.extend(repeat_with(f).take(new_len - old_len));
+            let count = new_len - old_len;
+            self.reserve(count);
+            let mut f = f;
+            // SAFETY: `reserve` guarantees room for `count` more elements; the
+            // guard commits the length even if `f` panics.
+            unsafe {
+                let (_, spilled) = self.length.parts();
+                let pointer = self.raw.as_mut_ptr(spilled);
+                let mut guard = SetLenOnDrop::new(&mut self.length);
+                for _ in 0..count {
+                    pointer.add(guard.len).write(f());
+                    guard.len += 1;
+                }
+            }
         } else if old_len > new_len {
             self.truncate(new_len);
         }
@@ -1612,9 +1622,30 @@ impl<Item: Clone, const INLINE: usize, Heap: Allocator> SmallVec<Item, INLINE, H
     pub fn resize(&mut self, length: usize, value: Item) {
         let old_len = self.len();
         if length > old_len {
-            self.extend(repeat_n(value, length - old_len));
+            self.extend_with(length - old_len, value);
         } else {
             self.truncate(length);
+        }
+    }
+
+    /// Appends `count` elements: `count - 1` clones of `value`, then `value`
+    /// itself. Like `Vec::extend_with`.
+    fn extend_with(&mut self, count: usize, value: Item) {
+        self.reserve(count);
+        // SAFETY: `reserve` guarantees room for `count` more elements; the
+        // guard commits the length even if `clone` panics.
+        unsafe {
+            let (_, spilled) = self.length.parts();
+            let pointer = self.raw.as_mut_ptr(spilled);
+            let mut guard = SetLenOnDrop::new(&mut self.length);
+            for _ in 1..count {
+                pointer.add(guard.len).write(value.clone());
+                guard.len += 1;
+            }
+            if count > 0 {
+                pointer.add(guard.len).write(value);
+                guard.len += 1;
+            }
         }
     }
 
@@ -1825,20 +1856,35 @@ impl<Item, const INLINE: usize, Heap: Allocator> SmallVec<Item, INLINE, Heap> {
     fn extend_fallback<I>(&mut self, iter: I)
     where I: IntoIterator<Item = Item> {
         let mut iterator = iter.into_iter();
-        while let Some(element) = iterator.next() {
-            let length = self.len();
-            if length == self.capacity() {
-                let (lower, _) = iterator.size_hint();
-                self.reserve(lower.saturating_add(1));
+        let (lower, _) = iterator.size_hint();
+        self.reserve(lower);
+
+        // Fast path: fill the spare capacity, keeping the length and the base
+        // pointer in registers. The guard commits the length even if `next()`
+        // panics.
+        {
+            let (_, spilled) = self.length.parts();
+            // SAFETY: the tag tells which member is active, and it cannot
+            // change while the guard below is alive.
+            let capacity = unsafe { self.raw.capacity(spilled) };
+            let pointer = unsafe { self.raw.as_mut_ptr(spilled) };
+            let mut guard = SetLenOnDrop::new(&mut self.length);
+            while guard.len < capacity {
+                match iterator.next() {
+                    Some(element) => {
+                        // SAFETY: `guard.len < capacity`, and the slot is
+                        // uninitialized.
+                        unsafe { pointer.add(guard.len).write(element) };
+                        guard.len += 1;
+                    }
+                    None => return
+                }
             }
-            unsafe {
-                self.as_mut_ptr().add(length).write(element);
-                // Since next() executes user code which can panic we have to
-                // bump the length after each step.
-                // NB can't overflow since we would have had to alloc the
-                // address space
-                self.length.add(1);
-            }
+        }
+
+        // Slow path: the iterator yielded more than its lower size bound.
+        for element in iterator {
+            self.push(element);
         }
     }
 
