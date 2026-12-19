@@ -12,7 +12,12 @@ use {
         vec::Vec
     },
     std::{
+        cell::Cell,
         iter::FromIterator,
+        panic::{
+            AssertUnwindSafe,
+            catch_unwind
+        },
         usize
     }
 };
@@ -161,6 +166,89 @@ fn drain_forget() {
     let mut v: SmallVec<[u8; 1]> = smallvec![0, 1, 2, 3, 4, 5, 6, 7];
     std::mem::forget(v.drain(2..5));
     assert_eq!(v.len(), 2);
+}
+
+struct PanickingDropItem {
+    value: usize,
+    drops: Rc<Cell<usize>>,
+    panic: bool
+}
+
+impl Drop for PanickingDropItem {
+    fn drop(&mut self) {
+        self.drops.set(self.drops.get() + 1);
+        if self.panic {
+            panic!("first element drop");
+        }
+    }
+}
+
+fn fill_panicking_drop_items<A: crate::Array<Item = PanickingDropItem>>(
+    vec: &mut SmallVec<A>,
+    drops: &Rc<Cell<usize>>
+) {
+    for value in 0..5 {
+        vec.push(PanickingDropItem {
+            value,
+            drops: Rc::clone(drops),
+            panic: value == 0
+        });
+    }
+}
+
+fn check_panicking_drain<A: crate::Array<Item = PanickingDropItem>>(
+    mut vec: SmallVec<A>,
+    drops: Rc<Cell<usize>>
+) {
+    let result = catch_unwind(AssertUnwindSafe(|| drop(vec.drain(0..3))));
+    assert!(result.is_err());
+    assert_eq!(drops.get(), 3);
+    assert_eq!(
+        vec.iter().map(|item| item.value).collect::<Vec<_>>(),
+        &[3, 4]
+    );
+
+    drop(vec);
+    assert_eq!(drops.get(), 5);
+}
+
+fn check_panicking_into_iter<A: crate::Array<Item = PanickingDropItem>>(
+    vec: SmallVec<A>,
+    drops: Rc<Cell<usize>>
+) {
+    let result = catch_unwind(AssertUnwindSafe(|| drop(vec.into_iter())));
+    assert!(result.is_err());
+    assert_eq!(drops.get(), 5);
+}
+
+#[test]
+fn drain_drop_panics_inline_and_spilled() {
+    let drops = Rc::new(Cell::new(0));
+    let mut inline = SmallVec::<[PanickingDropItem; 8]>::new();
+    fill_panicking_drop_items(&mut inline, &drops);
+    assert!(!inline.spilled());
+    check_panicking_drain(inline, Rc::clone(&drops));
+
+    let drops = Rc::new(Cell::new(0));
+    let mut spilled = SmallVec::<[PanickingDropItem; 2]>::new();
+    fill_panicking_drop_items(&mut spilled, &drops);
+    assert!(spilled.spilled());
+    check_panicking_drain(spilled, drops);
+}
+
+#[test]
+fn into_iter_drop_panics_inline_and_spilled() {
+    let drops = Rc::new(Cell::new(0));
+    let mut inline = SmallVec::<[PanickingDropItem; 8]>::new();
+    fill_panicking_drop_items(&mut inline, &drops);
+    assert!(!inline.spilled());
+    check_panicking_into_iter(inline, drops);
+
+    let drops = Rc::new(Cell::new(0));
+    let mut spilled = SmallVec::<[PanickingDropItem; 2]>::new();
+    fill_panicking_drop_items(&mut spilled, &drops);
+    assert!(spilled.spilled());
+    check_panicking_into_iter(spilled, drops);
 }
 
 #[test]

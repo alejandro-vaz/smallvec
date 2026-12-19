@@ -1,6 +1,7 @@
 //! Regression tests: an untrusted bincode length prefix must not make
 //! `SmallVec` decoding panic or allocate far more than the input contains.
 #![cfg(feature = "impl_bincode")]
+#![cfg(not(miri))]
 
 use {
     bincode::{
