@@ -456,6 +456,7 @@ impl<'a, T: 'a + Array> Drop for Drain<'a, T> {
                     // SAFETY: `vec` points to the SmallVec borrowed by Drain,
                     // and the tail elements have not been moved or dropped.
                     unsafe {
+                        // as_mut_ptr creates a &mut, invalidating other pointers.
                         let source_vec = self.vec.as_mut();
                         let start = source_vec.len();
                         let tail = self.start;
@@ -2489,6 +2490,7 @@ where A::Item: Clone
 }
 
 impl<A: Array> Drop for IntoIter<A> {
+    // SAFETY: we drop the underlying slice items
     fn drop(&mut self) { unsafe { ptr::drop_in_place(self.as_mut_slice()) } }
 }
 
