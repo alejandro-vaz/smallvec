@@ -1,4 +1,4 @@
-# ![SmallVec](assets/smallvec-36.png) SmallVec
+# ![SmallVec](assets/smallvec-rounded.png) SmallVec
 
 [Release notes](https://github.com/smallvec/smallvec/releases)
 
