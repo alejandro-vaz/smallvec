@@ -1,4 +1,4 @@
-# <img src="assets/smallvec.png" alt="" width="36" height="36" align="middle"> SmallVec
+# ![SmallVec](assets/smallvec-36.png) SmallVec
 
 [Release notes](https://github.com/smallvec/smallvec/releases)
 
