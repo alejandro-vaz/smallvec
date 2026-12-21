@@ -1,4 +1,4 @@
-# SmallVec
+# ![SmallVec](assets/smallvec-rounded.png) SmallVec
 
 [Release notes](https://github.com/smallvec/smallvec/releases)
 
@@ -65,3 +65,7 @@ v.sort();
 >
 > - SmallVec without any features enabled does not make use of the standard library.
 > - The `rayon`, `proptest` and `schemars` features implicitly require `std`.
+
+## Sponsor
+
+[![Servo](assets/servo.png)](https://servo.org/)
