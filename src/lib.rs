@@ -374,7 +374,10 @@ impl<Item, const INLINE: usize> SmallVec<Item, INLINE, Global> {
     #[inline(always)]
     #[must_use = "dropping the parts leaks the elements and the heap buffer"]
     #[cfg(feature = "internals")]
-    #[deprecated(since = "2.0.0-beta.4", note = "use `Into::<(LocatedLength<Item>, RawSmallVec<Item, INLINE>)>` instead")]
+    #[deprecated(
+        since = "2.0.0-beta.4",
+        note = "use `Into::<(LocatedLength<Item>, RawSmallVec<Item, INLINE>)>` instead"
+    )]
     pub fn into_parts(self) -> (LocatedLength<Item>, RawSmallVec<Item, INLINE>) { self.into() }
 
     /// Rebuilds a `SmallVec` from the parts returned by
@@ -1555,7 +1558,10 @@ impl<Item, const INLINE: usize, Heap: Allocator> SmallVec<Item, INLINE, Heap> {
     #[inline(always)]
     #[must_use = "dropping the parts leaks the elements and the heap buffer"]
     #[cfg(feature = "internals")]
-    #[deprecated(since = "2.0.0-beta.4", note = "use `Into::<(LocatedLength<Item>, RawSmallVec<Item, INLINE>, Heap)>::into` instead")]
+    #[deprecated(
+        since = "2.0.0-beta.4",
+        note = "use `Into::<(LocatedLength<Item>, RawSmallVec<Item, INLINE>, Heap)>::into` instead"
+    )]
     /// Decomposes the vector into its representation and allocator.
     ///
     /// Deprecated low-level API. Dropping the returned parts leaks the
