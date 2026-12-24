@@ -1,30 +1,31 @@
 use {
     super::SmallVec,
-    core::alloc::Allocator,
     malloc_size_of::{
         MallocShallowSizeOf,
         MallocSizeOf,
         MallocSizeOfOps
-    }
+    },
+    std::alloc::System
 };
 
-impl<Item, const INLINE: usize, Heap: Allocator> MallocShallowSizeOf
-    for SmallVec<Item, INLINE, Heap>
+impl<Item, const INLINE: usize> MallocShallowSizeOf
+    for SmallVec<Item, INLINE, System>
 {
     #[inline]
-    fn shallow_size_of(&self, ops: &mut MallocSizeOfOps) -> usize {
+    fn shallow_size_of(&self, operations: &mut MallocSizeOfOps) -> usize {
         if self.spilled() {
-            unsafe { ops.malloc_size_of(self.as_ptr()) }
+            unsafe { operations.malloc_size_of(self.as_ptr()) }
         } else {
-            Default::default()
+            0
         }
     }
 }
 
-impl<Item: MallocSizeOf, const INLINE: usize, Heap: Allocator> MallocSizeOf
-    for SmallVec<Item, INLINE, Heap>
+impl<Item: MallocSizeOf, const INLINE: usize> MallocSizeOf
+    for SmallVec<Item, INLINE, System>
 {
-    fn size_of(&self, ops: &mut MallocSizeOfOps) -> usize {
-        self.shallow_size_of(ops) + self.iter().map(|item| item.size_of(ops)).sum::<usize>()
+    #[inline(always)]
+    fn size_of(&self, operations: &mut MallocSizeOfOps) -> usize {
+        self.shallow_size_of(operations) + self.iter().map(|item| item.size_of(operations)).sum::<usize>()
     }
 }

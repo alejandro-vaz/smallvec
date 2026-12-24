@@ -29,7 +29,7 @@ strip = false
 
 [features]
 internals = ["dep:add-syntax"]
-malloc-size-of = ["dep:malloc_size_of"]
+malloc-size-of = ["dep:malloc_size_of", "std"]
 nightly = ["dep:add-syntax"]
 proptest = ["dep:proptest", "std"]
 rayon = ["dep:rayon", "std"]
