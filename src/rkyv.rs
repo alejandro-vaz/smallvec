@@ -52,7 +52,8 @@ where
         &self,
         deserializer: &mut D
     ) -> Result<SmallVec<Item, INLINE, Global>, D::Error> {
-        let mut result = SmallVec::<Item, INLINE, Global>::with_capacity(self.len().min(1024 * 1024));
+        let mut result =
+            SmallVec::<Item, INLINE, Global>::with_capacity(self.len().min(1024 * 1024));
         for item in self.as_slice() {
             result.push(item.deserialize(deserializer)?);
         }
