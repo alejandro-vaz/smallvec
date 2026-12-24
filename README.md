@@ -47,9 +47,9 @@ fn collect_these_numbers(characters: &[char]) -> SmallVec<char, 10> {
     // if the median of the input distribution is 10 or less: use SmallVec
     // KEY: median. not average
 
-    // smallvec is faster with the distribution: 0 0 1 1 2 99. median: 1, average: 17
-    // smallvec is slower with the distribution: 0 0 12 12 12. median: 12, average: 7
-    // ** slower/faster on the average case
+    // faster with the distribution: 0 0 1 1 2 99. median: 1, average: 17
+    // slower with the distribution: 0 0 12 12 12. median: 12, average: 7
+    // ** smallvec slower/faster on the average case
   
     // if length were always bounded by 10: use ArrayVec
     // if it were unpredictable or unknown: use Vec or sample a good input dataset
