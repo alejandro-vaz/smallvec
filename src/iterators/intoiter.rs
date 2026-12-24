@@ -90,24 +90,16 @@ impl<Item, const INLINE: usize, Heap: Allocator> AsMut<[Item]> for IntoIter<Item
 }
 
 impl<Item, const INLINE: usize, Heap: Allocator> IntoIter<Item, INLINE, Heap> {
-    #[deprecated(
-        since = "2.0.0-beta.3",
-        note = "use `<IntoIter<Item, INLINE, Heap> as AsRef<[Item]>>::as_ref` instead"
-    )]
     #[inline(always)]
     /// Returns the remaining items as a slice.
     ///
-    /// Deprecated alias for `AsRef<[Item]>::as_ref`.
+    /// Usage of this method is discouraged in favor of `AsRef<[Item]>::as_ref`.
     pub fn as_slice(&self) -> &[Item] { self.as_ref() }
 
-    #[deprecated(
-        since = "2.0.0-beta.3",
-        note = "use `<IntoIter<Item, INLINE, Heap> as AsMut<[Item]>>::as_mut` instead"
-    )]
     #[inline(always)]
     /// Returns the remaining items as a mutable slice.
     ///
-    /// Deprecated alias for `AsMut<[Item]>::as_mut`.
+    /// Usage of this method is discouraged in favor of `AsMut<[Item]>::as_mut`.
     pub fn as_mut_slice(&mut self) -> &mut [Item] { self.as_mut() }
 }
 

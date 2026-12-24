@@ -158,15 +158,11 @@ impl<Item, const INLINE: usize, Heap: Allocator> AsRef<[Item]> for Drain<'_, Ite
 }
 
 impl<Item, const INLINE: usize, Heap: Allocator> Drain<'_, Item, INLINE, Heap> {
-    #[deprecated(
-        since = "2.0.0-beta.3",
-        note = "use `<Drain<'_, Item, INLINE, Heap> as AsRef<[Item]>>::as_ref` instead"
-    )]
     #[must_use]
     #[inline(always)]
     /// Returns the remaining drained elements as a slice.
     ///
-    /// Deprecated alias for `AsRef<[Item]>::as_ref`.
+    /// Usage of this method is discouraged in favor of `AsRef<[Item]>::as_ref`.
     pub fn as_slice(&self) -> &[Item] { self.as_ref() }
 
     /// The range from `self.vec.length` to `self.tail_start` contains elements
