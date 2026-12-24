@@ -42,7 +42,8 @@ impl MallocSizeOf for Child {
 
 #[test]
 fn inline_vec_reports_nothing_and_never_asks() {
-    let v: SmallVec<Child, 4> = SmallVec::from([Child(0), Child(0)]);
+    let mut v = SmallVec::<_, 4, _>::new_in(std::alloc::System);
+    v.extend([Child(0), Child(0)]);
     assert!(!v.spilled());
 
     let mut ops = ops();
@@ -54,7 +55,7 @@ fn inline_vec_reports_nothing_and_never_asks() {
 
 #[test]
 fn spilled_vec_reports_what_the_ops_return_for_the_heap_pointer() {
-    let mut v: SmallVec<Child, 2> = SmallVec::new();
+    let mut v: SmallVec<Child, 2, _> = SmallVec::new_in(std::alloc::System);
     v.extend([Child(0), Child(0), Child(0)]);
     assert!(v.spilled());
 

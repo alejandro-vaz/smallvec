@@ -175,7 +175,7 @@ fn main() {
 > [!NOTE]
 >
 > - SmallVec without any features enabled does not make use of the standard library.
-> - The `malloc-size-of`, `rayon`, `proptest` and `schemars` features implicitly 
+> - The `malloc-size-of`, `rayon`, `proptest` and `schemars` features implicitly
 >   require `std`.
 > - The `nightly` feature requires a nightly compiler.
 

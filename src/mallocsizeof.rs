@@ -8,9 +8,7 @@ use {
     std::alloc::System
 };
 
-impl<Item, const INLINE: usize> MallocShallowSizeOf
-    for SmallVec<Item, INLINE, System>
-{
+impl<Item, const INLINE: usize> MallocShallowSizeOf for SmallVec<Item, INLINE, System> {
     #[inline]
     fn shallow_size_of(&self, operations: &mut MallocSizeOfOps) -> usize {
         if self.spilled() {
@@ -21,11 +19,13 @@ impl<Item, const INLINE: usize> MallocShallowSizeOf
     }
 }
 
-impl<Item: MallocSizeOf, const INLINE: usize> MallocSizeOf
-    for SmallVec<Item, INLINE, System>
-{
+impl<Item: MallocSizeOf, const INLINE: usize> MallocSizeOf for SmallVec<Item, INLINE, System> {
     #[inline(always)]
     fn size_of(&self, operations: &mut MallocSizeOfOps) -> usize {
-        self.shallow_size_of(operations) + self.iter().map(|item| item.size_of(operations)).sum::<usize>()
+        self.shallow_size_of(operations)
+            + self
+                .iter()
+                .map(|item| item.size_of(operations))
+                .sum::<usize>()
     }
 }
