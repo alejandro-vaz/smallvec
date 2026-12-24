@@ -1841,32 +1841,54 @@ impl<Item, const INLINE: usize, Heap: Allocator> SmallVec<Item, INLINE, Heap> {
         let (lower, _) = iterator.size_hint();
         self.reserve(lower);
 
-        // Fast path: fill the spare capacity, keeping the length and the base
-        // pointer in registers. The guard commits the length even if `next()`
-        // panics.
+        if self.fill_spare_capacity(&mut iterator)
+            && let Some(element) = iterator.next()
         {
-            let (_, spilled) = self.length.parts();
-            // SAFETY: the tag tells which member is active, and it cannot
-            // change while the guard below is alive.
-            let capacity = unsafe { self.raw.capacity(spilled) };
-            let pointer = unsafe { self.raw.as_mut_ptr(spilled) };
-            let mut guard = SetLenOnDrop::new(&mut self.length);
-            while guard.len < capacity {
-                match iterator.next() {
-                    Some(element) => {
-                        // SAFETY: `guard.len < capacity`, and the slot is
-                        // uninitialized.
-                        unsafe { pointer.add(guard.len).write(element) };
-                        guard.len += 1;
-                    }
-                    None => return
+            // Slow path: the iterator yielded more than its lower size bound.
+            self.extend_after_growth(element, iterator);
+        }
+    }
+
+    /// Fills the spare capacity from `iterator`, keeping the length and the
+    /// base pointer in registers. The guard commits the length even if
+    /// `next()` panics. Returns `false` when the iterator is exhausted.
+    #[inline(always)]
+    fn fill_spare_capacity<I>(&mut self, iterator: &mut I) -> bool
+    where I: Iterator<Item = Item> {
+        let (_, spilled) = self.length.parts();
+        // SAFETY: the tag tells which member is active, and it cannot
+        // change while the guard below is alive.
+        let capacity = unsafe { self.raw.capacity(spilled) };
+        let pointer = unsafe { self.raw.as_mut_ptr(spilled) };
+        let mut guard = SetLenOnDrop::new(&mut self.length);
+        while guard.len < capacity {
+            match iterator.next() {
+                Some(element) => {
+                    // SAFETY: `guard.len < capacity`, and the slot is
+                    // uninitialized.
+                    unsafe { pointer.add(guard.len).write(element) };
+                    guard.len += 1;
                 }
+                None => return false
             }
         }
+        true
+    }
 
-        // Slow path: the iterator yielded more than its lower size bound.
-        for element in iterator {
+    /// Pushes each element that does not fit, then fills the grown buffer
+    /// again without a capacity check per element.
+    #[inline(never)]
+    fn extend_after_growth<I>(&mut self, mut element: Item, mut iterator: I)
+    where I: Iterator<Item = Item> {
+        loop {
             self.push(element);
+            if !self.fill_spare_capacity(&mut iterator) {
+                return;
+            }
+            match iterator.next() {
+                Some(next) => element = next,
+                None => return
+            }
         }
     }
 

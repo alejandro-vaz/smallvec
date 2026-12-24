@@ -180,6 +180,30 @@ fn bench_smallvec_extend_ref_spilled() -> SmallVec<u64, INLINE_CAP> {
     v
 }
 
+// A filtered iterator has a lower size bound of zero, so `extend` grows the
+// buffer while it runs.
+#[library_benchmark]
+fn bench_smallvec_extend_filter_inline() -> SmallVec<u64, INLINE_CAP> {
+    let mut v = SmallVec::<u64, INLINE_CAP>::new();
+    v.extend(
+        (0..(INLINE_CAP * 2) as u64)
+            .map(black_box)
+            .filter(|x| x % 2 == 0)
+    );
+    v
+}
+
+#[library_benchmark]
+fn bench_smallvec_extend_filter_spilled() -> SmallVec<u64, INLINE_CAP> {
+    let mut v = SmallVec::<u64, INLINE_CAP>::new();
+    v.extend(
+        (0..(SPILLED_COUNT * 2) as u64)
+            .map(black_box)
+            .filter(|x| x % 2 == 0)
+    );
+    v
+}
+
 #[library_benchmark]
 fn bench_smallvec_insert_from_slice_inline() -> SmallVec<u64, INLINE_CAP> {
     let mut v: SmallVec<u64, INLINE_CAP> = smallvec::from_elem(0, INLINE_CAP / 2);
@@ -528,6 +552,8 @@ library_benchmark_group!(
         bench_smallvec_extend_from_slice_spilled,
         bench_smallvec_extend_ref_inline,
         bench_smallvec_extend_ref_spilled,
+        bench_smallvec_extend_filter_inline,
+        bench_smallvec_extend_filter_spilled,
         bench_smallvec_insert_from_slice_inline,
         bench_smallvec_insert_from_slice_spilled,
         bench_vec_from_slice,
