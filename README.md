@@ -29,20 +29,27 @@ v.sort();
 
 ## Use Cases
 
-`SmallVec` should not be used everywhere just because. It shines in workloads where the amount of data is usually low but fundamentally unbounded, and a lot of vector-like structures need to be created. In those situations, SmallVec uses its inline capacity to store the elements, saves up many allocations, and improves cache locality.
+`SmallVec` should not be used everywhere just because. It shines in 
+workloads where the amount of data is usually low but fundamentally 
+unbounded, and a lot of vector-like structures need to be created. In 
+those situations, SmallVec uses its inline capacity to store the elements,
+saves up many allocations, and improves cache locality.
 
 It can also be useful in resource-constrained environments.
 
 Example of potentially inappropriate usage:
 
 ```rust
+use smallvec::SmallVec;
+
 fn collect_these_numbers(characters: &[char]) -> SmallVec<char, 10> {
     SmallVec::from(characters)
     // if the median of the input distribution is 10 or less: use SmallVec
     // KEY: median. not average
 
-    // distribution in which smallvec is faster on the average case: 0 0 1 1 2 99. median: 1, average: 17
-    // distribution in which smallvec is slower on the average case: 0 0 12 12 12. median: 12, average: 7
+    // smallvec is faster with the distribution: 0 0 1 1 2 99. median: 1, average: 17
+    // smallvec is slower with the distribution: 0 0 12 12 12. median: 12, average: 7
+    // ** slower/faster on the average case
   
     // if length were always bounded by 10: use ArrayVec
     // if it were unpredictable or unknown: use Vec or sample a good input dataset
@@ -109,26 +116,30 @@ fn main() {
 
 > [!NOTE]
 >
-> SmallVec may improve performance when your input consists of a small amount of elements 
-> usually, but is fundamentally unbounded. However, improvements are best shown in cases 
-> such as above, where it potentially reduces the amount of allocations from scaling with 
-> `Ω(log2(n) + log2(m))` to simply `Ω(log2(n))`. The extra cost it incurrs is a fixed 
-> `O(1)` overhead in common operations.
+> SmallVec may improve performance when your input consists of a small 
+> amount of elements usually, but is fundamentally unbounded. However, 
+> improvements are best shown in cases such as above, where it potentially
+> reduces the amount of allocations from scaling with 
+> `Ω(log2(n) + log2(m))` to simply `Ω(log2(n))`. The extra cost it incurrs
+> is a fixed `O(1)` overhead in common operations.
 >
-> Note that you can't increase the inline capacity of SmallVec arbitrarily without paying
-> other costs. For most targets, we do not recommend creating SmallVec's of 128-512KB+ of
-> inline capacity. Possible side effects include, but are not limited to: unexpected program
-> slowdowns, loss of cache locality, expensive memmoves, increased compilation times, stack
-> overflow. Use at your own discretion.
+> Note that you can't increase the inline capacity of SmallVec arbitrarily
+> without paying other costs. For most targets, we do not recommend creating
+> SmallVec's of 128-512KB+ of inline capacity. Possible side effects include,
+> but are not limited to: unexpected program slowdowns, loss of cache 
+> locality, expensive memmoves, increased compilation times, stack overflow.
+> Use with discretion.
 >
 > In short:
 >
-> - if you use bare `SmallVec<T, N>`: benchmark your code to test if it is faster than 
-> `Vec`. You may need to use callgrind benchmarking to observe instruction counts and 
-> estimated CPU cycles instead of usual time-based benchmarking.
+> - if you use bare `SmallVec<T, N>`: benchmark your code to test if it
+>   is faster than `Vec`. You may need to use callgrind benchmarking to observe
+>   instruction counts and estimated CPU cycles instead of usual time-based 
+>   benchmarking.
 > - if you use `Vec<SmallVec<T, N>>`, `SmallVec<SmallVec<T, N>, M>`, 
-> `HashSet<SmallVec<T, N>>`, `HashMap<SmallVec<T, N>, U>`, `[SmallVec<T, N>; M]`, or 
-> similar: smallvec is usually faster than plain `Vec`.
+>   `HashSet<SmallVec<T, N>>`, `HashMap<SmallVec<T, N>, U>`, 
+>   `[SmallVec<T, N>; M]`, or similar: smallvec is usually faster than plain 
+>   `Vec`.
 
 ## Feature List
 
