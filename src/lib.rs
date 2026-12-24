@@ -348,10 +348,9 @@ impl<Item, const INLINE: usize> SmallVec<Item, INLINE, Global> {
     }
 
     #[inline(always)]
-    #[deprecated(since = "2.0.0-beta.3", note = "use `From::<Vec<T>>::from` instead")]
     /// Creates a `SmallVec` from a standard vector.
     ///
-    /// This deprecated alias is equivalent to `SmallVec::from(vec)`.
+    /// The use of this method is discouraged in favor of `SmallVec::from(vec)`
     pub fn from_vec(vec: Vec<Item, Global>) -> Self { vec.into() }
 
     #[inline(always)]
@@ -375,7 +374,10 @@ impl<Item, const INLINE: usize> SmallVec<Item, INLINE, Global> {
     #[inline(always)]
     #[must_use = "dropping the parts leaks the elements and the heap buffer"]
     #[cfg(feature = "internals")]
-    #[deprecated(since = "2.0.0-beta.4", note = "")]
+    #[deprecated(
+        since = "2.0.0-beta.4",
+        note = "use `Into::<(LocatedLength<Item>, RawSmallVec<Item, INLINE>)>` instead"
+    )]
     pub fn into_parts(self) -> (LocatedLength<Item>, RawSmallVec<Item, INLINE>) { self.into() }
 
     /// Rebuilds a `SmallVec` from the parts returned by
@@ -1155,24 +1157,12 @@ impl<Item, const INLINE: usize, Heap: Allocator> SmallVec<Item, INLINE, Heap> {
         unsafe { &mut *pointer }
     }
 
-    #[deprecated(
-        since = "2.0.0-beta.3",
-        note = "use `<SmallVec<Item, INLINE, Heap> as AsRef<[Item]>>::as_ref` instead"
-    )]
     #[inline(always)]
     /// Returns the vector contents as a slice.
-    ///
-    /// Deprecated alias for `AsRef<[Item]>::as_ref`.
     pub fn as_slice(&self) -> &[Item] { self.as_ref() }
 
-    #[deprecated(
-        since = "2.0.0-beta.3",
-        note = "use `<SmallVec<Item, INLINE, Heap> as AsMut<[Item]>>::as_mut` instead"
-    )]
     #[inline(always)]
     /// Returns the vector contents as a mutable slice.
-    ///
-    /// Deprecated alias for `AsMut<[Item]>::as_mut`.
     pub fn as_mut_slice(&mut self) -> &mut [Item] { self.as_mut() }
 
     /// Returns a pointer to the vector's element buffer.
@@ -1204,28 +1194,17 @@ impl<Item, const INLINE: usize, Heap: Allocator> SmallVec<Item, INLINE, Heap> {
     }
 
     #[inline(always)]
-    #[deprecated(since = "2.0.0", note = "use `Into::<Vec<Item>>::into` instead")]
     /// Converts the vector into a standard vector using the same allocator.
-    ///
-    /// Deprecated alias for `Vec::from` / `Into<Vec<_>>::into`.
     pub fn into_vec(self) -> Vec<Item, Heap> { self.into() }
 
     #[inline(always)]
-    #[deprecated(since = "2.0.0", note = "use `Into::<Box<[Item]>>::into` instead")]
     /// Converts the vector into a boxed slice using the same allocator.
-    ///
-    /// Deprecated alias for `Into<Box<[Item]>>::into`.
     pub fn into_boxed_slice(self) -> Box<[Item], Heap> { self.into() }
 
     #[inline]
-    #[deprecated(
-        since = "2.0.0-alpha.13",
-        note = "use `TryInto::<[Item; INLINE]>::try_into` instead"
-    )]
     /// Converts to an array if the vector contains exactly `INLINE` elements.
     ///
     /// Returns the original vector if its length differs from `INLINE`.
-    /// Deprecated alias for `TryInto<[Item; INLINE]>::try_into`.
     pub fn into_inner(self) -> Result<[Item; INLINE], Self> {
         if self.len() != INLINE {
             Err(self)
@@ -1579,7 +1558,10 @@ impl<Item, const INLINE: usize, Heap: Allocator> SmallVec<Item, INLINE, Heap> {
     #[inline(always)]
     #[must_use = "dropping the parts leaks the elements and the heap buffer"]
     #[cfg(feature = "internals")]
-    #[deprecated(since = "2.0.0-beta.4", note = "")]
+    #[deprecated(
+        since = "2.0.0-beta.4",
+        note = "use `Into::<(LocatedLength<Item>, RawSmallVec<Item, INLINE>, Heap)>::into` instead"
+    )]
     /// Decomposes the vector into its representation and allocator.
     ///
     /// Deprecated low-level API. Dropping the returned parts leaks the
