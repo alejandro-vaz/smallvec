@@ -1735,8 +1735,7 @@ impl<#[cfg_attr(feature = "nightly", may_dangle)] Item, const INLINE: usize, Hea
 /// a separate implementation block for easy access whenever specialization is
 /// disabled.
 impl<Item, const INLINE: usize> SmallVec<Item, INLINE, Global> {
-    /// This function is used in the [`smallvec`] macro.
-    /// It is recommended to use the macro instead of using this function.
+    /// Creates a `Smallvec` value where `elem` is repeated `n` times.
     #[track_caller]
     #[inline]
     pub fn from_elem(
