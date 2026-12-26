@@ -6,7 +6,7 @@
 #[macro_export]
 macro_rules! smallvec {
     ($elem:expr; $n:expr) => ({
-        $crate::from_elem($elem, $n)
+        $crate::SmallVec::from_elem($elem, $n)
     });
     ($($($x:expr),+$(,)?)?) => ({
         $crate::SmallVec::from([$($($x),+)?])
