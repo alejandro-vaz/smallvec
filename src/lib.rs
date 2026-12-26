@@ -1741,30 +1741,27 @@ impl<Item, const INLINE: usize> SmallVec<Item, INLINE, Global> {
         if n > SmallVec::<Item, INLINE>::inline_size() {
             // Standard Rust vectors are already specialized.
             vec![elem; n].into()
-        } else if n > 0 {
-            let mut result = SmallVec {
-                length: LocatedLength::new(n, false),
-                raw: RawSmallVec::new(),
-                allocator: Global
-            };
-            let pointer: *mut Item = result.raw.as_mut_ptr_inline();
-            let mut guard = DropGuard {
-                pointer,
-                length: 0
-            };
-            for index in 0..(n - 1) {
-                // SAFETY: pointer + index is guaranteed to be in inline size
-                unsafe { pointer.add(index).write(elem.clone()) };
-                guard.length += 1;
-            }
-            _ = ManuallyDrop::new(guard);
-            // SAFETY: the last value is also within inline capacity
-            unsafe {
-                pointer.add(n - 1).write(elem);
+        } else {
+            let mut result = SmallVec::new();
+            if n > 0 {
+                let pointer: *mut Item = result.raw.as_mut_ptr_inline();
+                let mut guard = DropGuard {
+                    pointer,
+                    length: 0
+                };
+                for index in 0..(n - 1) {
+                    // SAFETY: pointer + index is guaranteed to be in inline size
+                    unsafe { pointer.add(index).write(elem.clone()) };
+                    guard.length += 1;
+                }
+                _ = ManuallyDrop::new(guard);
+                // SAFETY: the last value is also within inline capacity
+                unsafe {
+                    pointer.add(n - 1).write(elem);
+                    result.set_len(n);
+                }
             }
             result
-        } else {
-            SmallVec::new()
         }
     }
 
