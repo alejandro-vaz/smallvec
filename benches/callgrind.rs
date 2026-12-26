@@ -206,7 +206,7 @@ fn bench_smallvec_extend_filter_spilled() -> SmallVec<u64, INLINE_CAP> {
 
 #[library_benchmark]
 fn bench_smallvec_insert_from_slice_inline() -> SmallVec<u64, INLINE_CAP> {
-    let mut v: SmallVec<u64, INLINE_CAP> = smallvec::from_elem(0, INLINE_CAP / 2);
+    let mut v: SmallVec<u64, INLINE_CAP> = SmallVec::from_elem(0, INLINE_CAP / 2);
     let data = [42u64; INLINE_CAP / 2];
     v.insert_from_slice_copy(black_box(INLINE_CAP / 4), black_box(&data));
     v
@@ -214,7 +214,7 @@ fn bench_smallvec_insert_from_slice_inline() -> SmallVec<u64, INLINE_CAP> {
 
 #[library_benchmark]
 fn bench_smallvec_insert_from_slice_spilled() -> SmallVec<u64, INLINE_CAP> {
-    let mut v: SmallVec<u64, INLINE_CAP> = smallvec::from_elem(0, SPILLED_COUNT / 2);
+    let mut v: SmallVec<u64, INLINE_CAP> = SmallVec::from_elem(0, SPILLED_COUNT / 2);
     let data = [42u64; SPILLED_COUNT / 2];
     v.insert_from_slice_copy(black_box(SPILLED_COUNT / 4), black_box(&data));
     v
@@ -253,7 +253,7 @@ fn bench_vec_from_array() -> Vec<u64> { Vec::from(black_box([1u64; SPILLED_COUNT
 
 #[library_benchmark]
 fn bench_smallvec_from_elem_spilled() -> SmallVec<u64, INLINE_CAP> {
-    smallvec::from_elem(black_box(1u64), black_box(SPILLED_COUNT))
+    SmallVec::from_elem(black_box(1u64), black_box(SPILLED_COUNT))
 }
 
 // =========================================================================
