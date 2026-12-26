@@ -1750,7 +1750,8 @@ impl<Item, const INLINE: usize> SmallVec<Item, INLINE, Global> {
                     length: 0
                 };
                 for index in 0..(n - 1) {
-                    // SAFETY: pointer + index is guaranteed to be in inline size
+                    // SAFETY: pointer + index is guaranteed to be in inline
+                    // size
                     unsafe { pointer.add(index).write(elem.clone()) };
                     guard.length += 1;
                 }
