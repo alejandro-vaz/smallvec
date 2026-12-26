@@ -1240,3 +1240,23 @@ fn panics_point_to_caller() {
     assert_panics_here!(SmallVec::<i32, 2>::inline_with_length([1, 2], 3));
     assert_panics_here!(SmallVec::<i32, 2>::new().leak());
 }
+
+#[test]
+#[should_panic(expected = "die")]
+fn from_elem_unwind() {
+    static mut COUNTER: usize = 0;
+    struct X;
+    impl Clone for X {
+        fn clone(&self) -> Self {
+            unsafe {
+                if COUNTER == 5 {
+                    panic!("die")
+                } else {
+                    COUNTER += 1
+                }
+            }
+            X
+        }
+    }
+    SmallVec::<X, 12>::from_elem(X, 10);
+}
