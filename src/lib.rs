@@ -1729,8 +1729,6 @@ impl<#[cfg_attr(feature = "nightly", may_dangle)] Item, const INLINE: usize, Hea
     }
 }
 
-
-
 /// Fallback functions for various specialized methods. These are kept in
 /// a separate implementation block for easy access whenever specialization is
 /// disabled.
@@ -1738,10 +1736,8 @@ impl<Item, const INLINE: usize> SmallVec<Item, INLINE, Global> {
     /// Creates a `Smallvec` value where `elem` is repeated `n` times.
     #[track_caller]
     #[inline]
-    pub fn from_elem(
-        elem: Item,
-        n: usize
-    ) -> SmallVec<Item, INLINE, Global> where Item: Clone {
+    pub fn from_elem(elem: Item, n: usize) -> SmallVec<Item, INLINE, Global>
+    where Item: Clone {
         if n > SmallVec::<Item, INLINE>::inline_size() {
             // Standard Rust vectors are already specialized.
             vec![elem; n].into()
@@ -1763,7 +1759,9 @@ impl<Item, const INLINE: usize> SmallVec<Item, INLINE, Global> {
             }
             _ = ManuallyDrop::new(guard);
             // SAFETY: the last value is also within inline capacity
-            unsafe {pointer.add(n - 1).write(elem);}
+            unsafe {
+                pointer.add(n - 1).write(elem);
+            }
             result
         } else {
             SmallVec::new()
