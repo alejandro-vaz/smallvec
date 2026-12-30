@@ -20,7 +20,7 @@ macro_rules! smallvec {
 #[macro_export]
 macro_rules! smallvec_inline {
     ($elem:expr; $n:expr) => ({
-        $crate::SmallVec::<_, $n, $crate::Global>::inline([$elem; $n])
+        $crate::SmallVec::<_, $n>::inline([$elem; $n])
     });
     ($($($x:expr),+$(,)?)?) => ({
         $crate::SmallVec::inline([$($($x),+)?])

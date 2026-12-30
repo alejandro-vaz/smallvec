@@ -30,3 +30,12 @@ fn smallvec() {
     check!([1, 2]);
     check!([1, 2, 3]);
 }
+
+#[test]
+fn smallvec_inline() {
+    const REPEATED: SmallVec<i32, 3> = smallvec::smallvec_inline![7; 3];
+    const LISTED: SmallVec<i32, 3> = smallvec::smallvec_inline![1, 2, 3];
+
+    check_eq(&*REPEATED, &[7, 7, 7][..]);
+    check_eq(&*LISTED, &[1, 2, 3][..]);
+}
