@@ -696,6 +696,7 @@ where
 
             let new_len = this.old_len - this.del;
             this.vec.set_len(new_len);
+            (&mut this.pred as *mut F).drop_in_place();
         }
     }
 }

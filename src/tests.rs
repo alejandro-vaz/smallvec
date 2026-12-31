@@ -1359,6 +1359,23 @@ fn drain_keep_rest_zero_inline_capacity() {
     assert_eq!(values, alloc::vec![1, 3, 5, 6, 7, 8]);
 }
 
+#[cfg(feature = "drain_keep_rest")]
+#[test]
+fn drain_keep_rest_closure_drop() {
+    let token = Rc::new(());
+    let captured = token.clone();
+
+    let mut v: SmallVec<[i32; 4]> = smallvec![1, 2, 3];
+    let mut drain = v.drain_filter(move |_| {
+        let _ = &captured;
+        true
+    });
+    drain.next();
+    drain.keep_rest();
+
+    assert_eq!(Rc::strong_count(&token), 1);
+}
+
 /// This assortment of tests, in combination with miri, verifies we handle UB on
 /// fishy arguments given to SmallVec. Draining and extending the allocation are
 /// fairly well-tested earlier, but `smallvec.insert(usize::MAX, val)` once
