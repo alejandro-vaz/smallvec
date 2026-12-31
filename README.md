@@ -181,3 +181,5 @@ fn main() {
 ## Sponsor
 
 [![Servo](assets/servo.png)](https://servo.org/)
+
+[![Seferino Fernández](assets/seferino.jpeg)](https://github.com/seferino-fernandez/)
