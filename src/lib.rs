@@ -2240,7 +2240,10 @@ where A::Item: Deserialize<'de>
     fn visit_seq<B>(self, mut seq: B) -> Result<Self::Value, B::Error>
     where B: SeqAccess<'de> {
         use serde::de::Error;
-        let len = seq.size_hint().unwrap_or(0);
+        let len = match size_of::<A::Item>() {
+            0 => 0,
+            size => seq.size_hint().unwrap_or(0).min(1024 * 1024 / size)
+        };
         let mut values = SmallVec::new();
         values.try_reserve(len).map_err(B::Error::custom)?;
 
