@@ -13,6 +13,7 @@ mod comparisons;
 mod conversions;
 mod error;
 mod guards;
+mod indices;
 mod iterators;
 mod locatedlength;
 mod macros;
